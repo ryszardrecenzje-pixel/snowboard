@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { TRACKS } from './src/track.js';
-import { makeRace, step, damage, DT } from './src/sim.js';
+import { makeRace, step, damage, crash, DT } from './src/sim.js';
 
 const chars = ['a', 'b', 'c', 'd', 'e', 'f'];
 const race = (o = {}) => { const w = makeRace({ def: TRACKS[0], chars, seed: 3, ...o }); w.count = 0; return w; };
@@ -85,4 +85,41 @@ test('lawina porywa marudera i cofa się, żeby dało się uciec', () => {
   const w = race({ def: def('storm'), chars: ['a'] }), r = w.riders[0];
   Object.assign(r, { safe: 0, s: 300 }); r.x = w.track.cx(300); r.y = w.track.ground(r.x, 300); w.ava.s = 305;
   step(w); assert.equal(r.state, 'crash'); assert.ok(w.ava.s < r.s - 100);
+});
+
+const KINDS = ['trip', 'tree', 'punch', 'kick', 'blast', 'emp', 'clash', 'snow', 'lava'];
+const fall = (kind, seed = 3, o = {}) => {
+  const w = race({ chars: ['a'], seed }), r = w.riders[0], T = w.track, track = [];
+  Object.assign(r, { safe: 0, s: 150, x: T.cx(150), vs: 26, ...o }); r.y = T.ground(r.x, r.s) + (o.up || 0);
+  crash(w, r, null, { kind, x: 1, z: 0, at: [r.x - 0.6, r.y - 0.3, -r.s] });
+  run(w, 5, () => { if (r.doll) track.push({ d: r.doll, p: r.doll.p.map((a) => [...a]), v: r.doll.speed, h: r.y - T.ground(r.x, r.s) }); });
+  return { w, r, track };
+};
+
+test('upadek: ciało się nie rozciąga, nie wpada pod śnieg i nie nabiera energii', () => {
+  for (const k of KINDS) {
+    const { w, r, track } = fall(k), T = w.track, last = track.at(-1);
+    assert.equal(r.doll, null, k + ': wstał'); assert.ok(track.length * DT < 4.1, k);
+    for (const { p, v, h } of track) {
+      assert.ok(Math.abs(Math.hypot(...p[16].map((a, i) => a - p[17][i])) / 1.6 - 1) < 0.15, k + ': deska');
+      for (const q of p) assert.ok(q[1] > T.ground(q[0], -q[2]) - 0.35, k + ': pod śniegiem');
+      assert.ok(v < 40 && h < 6, `${k}: v ${v} h ${h}`);
+    }
+    assert.ok(last.v < 20, k + ': wyhamował');
+  }
+});
+
+test('każda przyczyna i każde losowanie dają inny upadek', () => {
+  const end = (k, seed) => fall(k, seed).track[50].p, diff = (a, b) => Math.max(...a.map((q, i) => Math.hypot(...q.map((v, j) => v - a[0][j] - (b[i][j] - b[0][j])))));
+  const all = [...KINDS.map((k) => end(k, 3)), end('trip', 4), end('trip', 5)];
+  for (let i = 0; i < all.length; i++) for (let j = 0; j < i; j++) assert.ok(diff(all[i], all[j]) > 0.25, `${i} i ${j} są takie same`);
+});
+
+test('zderzenie zawodników: szturchnięcie przekazuje pęd, a wjazd z dużą prędkością przewraca', () => {
+  for (const [v, down] of [[24, false], [34, true]]) {
+    const w = race({ chars: ['a', 'b'] }), [a, b] = w.riders; w.riders.forEach((r) => (r.safe = 0));
+    b.in.tuck = true; Object.assign(a, { x: 0, s: 20, vs: v }); Object.assign(b, { x: 0.1, s: 21.2, vs: 20 }); for (const r of [a, b]) r.y = w.track.ground(r.x, r.s);
+    w.riders[1].human = true; run(w, 0.15);
+    assert.equal(b.state === 'crash', down, 'v ' + v); assert.ok(a.vs < v - 1); if (!down) assert.ok(b.vs > 20.5);
+  }
 });

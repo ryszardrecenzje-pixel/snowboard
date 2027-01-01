@@ -5,6 +5,8 @@ import { VRMLoaderPlugin, VRMUtils } from 'three-vrm';
 import { clamp, smooth } from './track.js';
 import { canvasTex, time } from './world.js';
 import { dress } from './outfit.js';
+import { ID } from './ragdoll.js';
+import { RISE } from './sim.js';
 
 const V = THREE.Vector3, QN = THREE.Quaternion;
 export const CHARS = [
@@ -20,6 +22,8 @@ export const CHARS = [
 const loader = new GLTFLoader(); loader.register((p) => new VRMLoaderPlugin(p));
 const BONES = ['hips', 'spine', 'chest', 'neck', 'head', 'leftUpperArm', 'leftLowerArm', 'leftHand', 'rightUpperArm', 'rightLowerArm', 'rightHand', 'leftUpperLeg', 'leftLowerLeg', 'leftFoot', 'rightUpperLeg', 'rightLowerLeg', 'rightFoot'];
 const basis = (d, h) => { const y = d.clone().normalize(), z = h.clone().addScaledVector(y, -h.dot(y)).normalize(), x = y.clone().cross(z); return new QN().setFromRotationMatrix(new THREE.Matrix4().makeBasis(x, y, z)); };
+const SIDE = new QN().setFromAxisAngle(new V(0, 1, 0), Math.PI / 2), FLIP = new QN().setFromAxisAngle(new V(0, 1, 0), Math.PI);
+const axes = (x, y) => { const u = y.clone().normalize(), z = x.clone().cross(u).normalize(); return new QN().setFromRotationMatrix(new THREE.Matrix4().makeBasis(u.clone().cross(z), u, z)); };
 const eul = (x, y, z, o = 'XYZ') => new QN().setFromEuler(new THREE.Euler(x, y, z, o));
 
 function boardMesh(c) {
@@ -76,19 +80,24 @@ export async function loadAvatar(c) {
   return new Avatar(c, { vrm, root, pivot, lift, body, board, flip, node, rest, pack, joints, size });
 }
 
+const PARENT = [['spine', 'hips'], ['chest', 'spine'], ['neck', 'chest'], ['head', 'neck'], ...['left', 'right'].flatMap((s) => [['UpperArm', 'chest'], ['LowerArm', s + 'UpperArm'], ['Hand', s + 'LowerArm'], ['UpperLeg', 'hips'], ['LowerLeg', s + 'UpperLeg'], ['Foot', s + 'LowerLeg']].map(([b, p]) => [s + b, p]))];
+
 class Avatar {
-  constructor(c, o) { Object.assign(this, o); this.c = c; this.p = {}; this.blink = Math.random() * 3; this.up = new V(0, 1, 0); this.yaw = 0; this.tum = 0; this.pose('ride', {}); }
+  constructor(c, o) { Object.assign(this, o); this.c = c; this.p = {}; this.blink = Math.random() * 3; this.up = new V(0, 1, 0); this.pose('ride', {}); }
 
   set(b, q) { if (!this.node[b]) return; if (this.flip) q.set(-q.x, q.y, -q.z, q.w); this.node[b].quaternion.copy(q); }
 
-  // Dwukościowe IK; zwraca obrót świata drugiej kości.
-  ik(a, b, c, from, parentQ, target, pole) {
+  // Dwukościowe IK; zwraca obroty obu kości.
+  solve(a, b, c, from, target, pole) {
     const R = this.rest, l1 = R[b].distanceTo(R[a]), l2 = R[c].distanceTo(R[b]), d = target.clone().sub(from), L = clamp(d.length(), 0.08, (l1 + l2) * 0.998), dir = d.normalize();
     const k = clamp((l1 * l1 + L * L - l2 * l2) / (2 * l1 * L), -1, 1), side = pole.clone().addScaledVector(dir, -pole.dot(dir)).normalize();
     const u = dir.clone().multiplyScalar(k).addScaledVector(side, Math.sqrt(1 - k * k)), knee = from.clone().addScaledVector(u, l1), w = from.clone().addScaledVector(dir, L).sub(knee);
     const hinge = dir.clone().cross(side), r1 = R[b].clone().sub(R[a]), r2 = R[c].clone().sub(R[b]), rh = this.restHinge(a);
     const q1 = basis(u, hinge).multiply(basis(r1, rh).invert()), q2 = basis(w, hinge).multiply(basis(r2, rh).invert());
-    this.set(a, parentQ.clone().invert().multiply(q1)); this.set(b, q1.clone().invert().multiply(q2)); return q2;
+    return [q1, q2];
+  }
+  ik(a, b, c, from, parentQ, target, pole) {
+    const [q1, q2] = this.solve(a, b, c, from, target, pole); this.set(a, parentQ.clone().invert().multiply(q1)); this.set(b, q1.clone().invert().multiply(q2)); return q2;
   }
   // Noga zgina się do przodu, łokieć do tyłu.
   restHinge(a) { const d = a.includes('Leg') ? new V(0, -1, 0) : new V(a.startsWith('left') ? 1 : -1, 0, 0), p = a.includes('Leg') ? new V(0, 0, 1) : new V(0, 0, -1); return d.cross(p); }
@@ -128,27 +137,101 @@ class Avatar {
       if (a.kind === 'punch') { const e = smooth(0, 0.11, a.t) * (1 - smooth(0.2, 0.42, a.t)), z = d > 0 ? 0.2 + 0.62 * e : -0.15 - 0.55 * e; Object.assign(o, { twist: 0.25 + (d > 0 ? 0.9 : -0.9) * e, rx: -0.2 + 0.22 * e, ry: 1.3, rz: z, drop: 0.2, pitch: 0.2, head: (1.05 - 0.6 * e) * sw }); }
       else { const u = smooth(0.04, 0.5, a.t); extraYaw += -r.side * u * Math.PI * 2; hop = Math.sin(Math.min(1, a.t / 0.6) * Math.PI) * 0.45; Object.assign(o, { drop: 0.4, lx: 0.7, rx: -0.7, ly: 1.2, ry: 1.2 }); }
     }
-    if (r.hurtT < 0.35 && r.state !== 'crash') Object.assign(o, { roll: 0.5, pitch: -0.15, ly: 1.4, ry: 1.4, fast: true });
+    this.sway(r, o, dt);
     if (r.done && r.state === 'ride') Object.assign(o, { ly: 1.75, lx: 0.3, ry: 1.75, rx: -0.3, lz: 0, rz: 0, drop: 0.1 + 0.05 * Math.sin(t * 9), pitch: 0 });
-    if (r.state === 'crash') { this.tum += dt * (3 + r.t * 7); Object.assign(o, { drop: 0.42, pitch: 0.7, lx: 0.6, ly: 1.2 + 0.3 * Math.sin(t * 15), rx: -0.6, ry: 1.2 + 0.3 * Math.cos(t * 17), fast: true }); } else this.tum = 0;
+    // Wstawanie: najpierw przysiad z podparciem, potem wyprost.
+    const up = r.rise > 0 ? r.rise / RISE : 0; if (up > 0) { const c = smooth(0, 0.7, up); o.drop += 0.34 * c; o.pitch += 0.45 * c; o.ly -= 0.3 * c; o.ry -= 0.35 * c; }
+    if (r.doll) { this.fallen(r, dt); this.finish(r, t, v, dt); return; }
+    if (this.fell && !(up > 0)) this.reset();
     this.pose('', o, dt);
     this.up.lerp(air ? new V(0, 1, 0) : n, 1 - Math.exp(-dt * (air ? 3 : 14))).normalize();
     this.root.position.set(r.x, r.y, -r.s);
     this.root.quaternion.setFromUnitVectors(new V(0, 1, 0), this.up).multiply(eul(0, -r.a, 0));
-    const h = air || r.state === 'crash' ? 0.75 : 0; this.pv = (this.pv || 0) + (h - (this.pv || 0)) * Math.min(1, dt * 14);
+    const h = air ? 0.75 : 0; this.pv = (this.pv || 0) + (h - (this.pv || 0)) * Math.min(1, dt * 14);
     this.pivot.position.y = this.pv + hop; this.lift.position.y = -this.pv;
     this.swYaw = r.switch ? Math.PI : 0;
-    this.pivot.quaternion.copy(eul(r.flip + this.tum, 0, -r.lean * (r.state === 'ride' ? 0.5 : 0.1))).multiply(eul(0, -r.spin + this.swYaw - extraYaw, tilt * 0.6));
+    this.pivot.quaternion.copy(eul(r.flip, 0, -r.lean * (r.state === 'ride' ? 0.5 : 0.1))).multiply(eul(0, -r.spin + this.swYaw - extraYaw, tilt * 0.6));
+    if (up > 0 && this.fell) this.standUp(1 - up);
+    this.finish(r, t, v, dt);
+  }
+
+  finish(r, t, v, dt) {
     const boost = r.boosting ? 1 : 0; this.fl = (this.fl || 0) + (boost - (this.fl || 0)) * Math.min(1, dt * 12);
     for (const f of this.pack.userData.flames) { f.scale.set(1, Math.max(0.001, this.fl * (1 + 0.35 * Math.sin(t * 60))), 1); f.visible = this.fl > 0.03; }
     this.face(r.atk || r.state === 'crash' ? 'angry' : r.comboT > 3 || r.done ? 'happy' : null, dt);
     const back = new V(-r.vx, -2, r.vs).normalize(); for (const s of this.joints) { s.j.settings.gravityDir.copy(back); s.j.settings.gravityPower = s.g + Math.min(0.5, v * 0.011) * (0.8 + 0.3 * Math.sin(t * 21)); }
     this.vrm.update(Math.min(dt, 1 / 30));
   }
+
+  // Wytrącenie z równowagi: ciało odchyla się jak na sprężynie w stronę ciosu, a ręce łapią balans.
+  sway(r, o, dt) {
+    const w = (this.sw ||= { x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0 }), c = Math.cos(r.a), s = Math.sin(r.a), j = r.jolt, sw = r.switch ? -1 : 1;
+    w.vx += (j[0] * c - j[2] * s) * 0.55; w.vz += (j[0] * s + j[2] * c) * 0.55; w.vy += j[1] * 0.3; j.fill(0);
+    for (let n = Math.ceil(dt / 0.01), h = dt / n; n-- > 0;) for (const [k, K, D, m] of [['x', 70, 6.5, 0.95], ['z', 70, 6.5, 0.8], ['y', 190, 15, 0.32]]) { const q = 'v' + k; w[q] += (-K * w[k] - D * w[q]) * h; w[k] = clamp(w[k] + w[q] * h, -m, m); }
+    const a = Math.min(1, Math.hypot(w.x, w.z) * 1.5), fx = w.x * sw, fz = w.z * sw; if (a < 0.02 && Math.abs(w.y) < 0.01) return;
+    // Zawodnik stoi bokiem: pchnięcie w prawo to skłon w przód, a w przód trasy to przechył na lewo.
+    o.pitch = (o.pitch ?? 0.26) + fx * 1.1; o.roll = (o.roll ?? 0) + fz * 1.0; o.hz = (o.hz ?? -0.03) - fx * 0.16; o.hx = (o.hx ?? 0) - fz * 0.12; o.nod = (o.nod ?? -0.1) - fx * 0.5;
+    o.drop = clamp((o.drop ?? 0.16) - w.y + a * 0.12, 0.03, 0.62); o.fast = true;
+    if (!r.atk) { const p = Math.atan2(w.vz, w.vx); o.lx = (o.lx ?? 0.42) + a * 0.15; o.rx = (o.rx ?? -0.5) - a * 0.1; o.ly = (o.ly ?? 1.02) + a * (0.3 + 0.35 * Math.sin(p)) - Math.max(0, -w.y) * 0.4; o.ry = (o.ry ?? 0.98) + a * (0.3 - 0.35 * Math.sin(p)) - Math.max(0, -w.y) * 0.4; o.lz = (o.lz ?? 0.22) - fx * 0.7; o.rz = (o.rz ?? 0.12) - fx * 0.7; }
+  }
+
+  // Obroty kości w świecie, położenie bioder i deski: wspólny zapis dla pozy i dla ciała z fizyki.
+  capture() {
+    this.root.updateWorldMatrix(true, true); const q = {};
+    for (const b of BONES) if (this.node[b]) { q[b] = this.node[b].getWorldQuaternion(new QN()); if (this.flip) q[b].multiply(FLIP); }
+    return { q, hips: this.node.hips.getWorldPosition(new V()).sub(this.root.position), bp: this.board.getWorldPosition(new V()).sub(this.root.position), bq: this.board.getWorldQuaternion(new QN()) };
+  }
+  place(A, B, k, strap) {
+    this.pivot.position.set(0, 0, 0); this.lift.position.set(0, 0, 0); this.pivot.quaternion.identity();
+    const q = {}, inv = this.root.quaternion.clone().invert(), body = inv.clone().premultiply(SIDE.clone().invert());
+    for (const b in B.q) q[b] = A.q[b].clone().slerp(B.q[b], k);
+    const hips = A.hips.clone().lerp(B.hips, k), bp = A.bp.clone().lerp(B.bp, k), bq = A.bq.clone().slerp(B.bq, k);
+    // Podczas wstawania nogi sięgają do wiązań, więc buty nie odrywają się od deski.
+    if (strap) for (const [s, m] of [['left', 1], ['right', -1]]) {
+      const R = this.rest, L = s + 'UpperLeg', hip = R[L].clone().sub(R.hips).applyQuaternion(q.hips).add(hips), ank = new V(-0.045, R[s + 'Foot'].y * 0.95 + 0.07, -m * 0.27).applyQuaternion(bq).add(bp);
+      [q[L], q[s + 'LowerLeg']] = this.solve(L, s + 'LowerLeg', s + 'Foot', hip, ank, new V(m * 0.42, 0, 1).applyQuaternion(q.hips)); q[s + 'Foot'] = bq.clone().multiply(SIDE).multiply(eul(0, m * 0.24, 0));
+    }
+    const n = hips.clone().applyQuaternion(body); if (this.flip) n.set(-n.x, n.y, -n.z); this.node.hips.position.copy(n);
+    this.set('hips', body.clone().multiply(q.hips));
+    for (const [b, p] of PARENT) if (q[b]) this.set(b, q[p].clone().invert().multiply(q[b]));
+    this.board.position.copy(bp).applyQuaternion(inv); this.board.quaternion.copy(inv).multiply(bq); return { q, hips, bp, bq };
+  }
+  reset() { this.fell = null; this.board.position.set(0, 0, 0); this.board.quaternion.identity(); this.up.set(0, 1, 0); }
+
+  // Ciało prowadzone przez fizykę upadku.
+  fallen(r, dt) {
+    const d = r.doll; if (this.fell?.d !== d) this.fell = { d, t: 0, from: this.capture() }; this.fell.t += dt;
+    const P = (n) => new V(...d.p[ID[n]]), D = (a, b) => P(a).sub(P(b)), R = this.rest, q = {}, o = new V(...d.o);
+    q.hips = axes(D('hipL', 'hipR'), D('belly', 'pelvis')); q.chest = axes(D('shL', 'shR'), D('neck', 'belly')); q.spine = q.hips.clone().slerp(q.chest, 0.5);
+    q.head = axes(D('shL', 'shR'), D('head', 'neck')); q.neck = q.chest.clone().slerp(q.head, 0.5);
+    const hips = P('pelvis'), at = (b, p, from, w) => R[b].clone().sub(R[p]).applyQuaternion(w).add(from), chest = at('chest', 'spine', at('spine', 'hips', hips, q.hips), q.spine), fw = new V(0, 0, 1).applyQuaternion(q.chest), fh = new V(0, 0, 1).applyQuaternion(q.hips);
+    // Deska: oś z dziobu i ogona, góra z kierunku goleni.
+    const z = D('tail', 'nose').normalize(), mid = P('foL').add(P('foR')).multiplyScalar(0.5), sh = P('knL').add(P('knR')).multiplyScalar(0.5).sub(mid), y = sh.addScaledVector(z, -sh.dot(z)).normalize(), bq = axes(y.clone().cross(z), y), bp = mid.addScaledVector(y, -0.1);
+    // Dłuższe nogi niż w modelu fizycznym odsuwają biodra od deski, żeby kolana nie pękały.
+    hips.addScaledVector(y, (this.size - 1) * 0.3);
+    const reach = (a, b, c, from, to, pole) => { const mark = D(...pole.at), dir = to.clone().sub(from).normalize(); mark.addScaledVector(dir, -mark.dot(dir)).multiplyScalar(6).add(pole.f); return this.solve(a, b, c, from, to, mark); };
+    for (const [s, k, S] of [['left', 1, 'L'], ['right', -1, 'R']]) {
+      const ank = new V(-0.045, R[s + 'Foot'].y * 0.95 + 0.07, -k * 0.27).applyQuaternion(bq).add(bp), hip = at(s + 'UpperLeg', 'hips', hips, q.hips);
+      [q[s + 'UpperLeg'], q[s + 'LowerLeg']] = reach(s + 'UpperLeg', s + 'LowerLeg', s + 'Foot', hip, ank, { at: ['kn' + S, 'hip' + S], f: fh.clone().multiplyScalar(0.5) });
+      q[s + 'Foot'] = bq.clone().multiply(SIDE).multiply(eul(0, k * 0.24, 0));
+      const sho = at(s + 'UpperArm', 'chest', chest, q.chest), hand = D('ha' + S, 'sh' + S).add(sho);
+      [q[s + 'UpperArm'], q[s + 'LowerArm']] = reach(s + 'UpperArm', s + 'LowerArm', s + 'Hand', sho, hand, { at: ['el' + S, 'sh' + S], f: fw.clone().multiplyScalar(-0.4) }); q[s + 'Hand'] = q[s + 'LowerArm'].clone();
+    }
+    this.root.position.set(r.x, r.y, -r.s); const to = { q, hips: hips.sub(o), bp: bp.sub(o), bq };
+    this.fell.last = { ...this.place(this.fell.from, to, smooth(0, 0.14, this.fell.t)), at: this.root.position.clone() };
+    this.up.copy(y.y > 0 ? y : new V(0, 1, 0)); this.pv = 0; this.sw = null;
+  }
+
+  // Płynne przejście z leżenia do jazdy.
+  standUp(k) {
+    const f = this.fell; if (!f.rise) { f.rise = f.last; const d = f.last.at.sub(this.root.position); f.rise.hips.add(d); f.rise.bp.add(d); }
+    const to = (this.board.position.set(0, 0, 0), this.board.quaternion.identity(), this.capture()); this.place(f.rise, to, smooth(0, 1, k), true);
+  }
   face(e, dt) { const x = this.vrm.expressionManager; if (!x) return; this.ex ||= {}; for (const k of ['happy', 'angry']) { this.ex[k] = (this.ex[k] || 0) + ((k === e ? 0.8 : 0) - (this.ex[k] || 0)) * Math.min(1, dt * 9); x.setValue(k, this.ex[k]); } this.blink -= dt; if (this.blink < -0.13) this.blink = 1.5 + Math.random() * 3; x.setValue('blink', this.blink < 0 && !e ? 1 : 0); }
 
   // Poza prezentacyjna w menu.
   show(pos, yaw, dt) {
+    if (this.fell) this.reset(); this.sw = null;
     const t = time.value; this.pose('', { drop: 0.07 + 0.012 * Math.sin(t * 2), pitch: 0.05, twist: 0, head: 0.12 * Math.sin(t * 0.6), nod: 0, lx: 0.3, ly: 0.86, lz: 0.06, rx: -0.3, ry: 0.86, rz: 0.06, hz: 0 }, dt);
     this.root.position.copy(pos); this.root.quaternion.copy(eul(0, yaw, 0)); this.pivot.position.y = 0; this.lift.position.y = 0; this.pivot.quaternion.identity(); this.up.set(0, 1, 0); this.pv = 0;
     for (const f of this.pack.userData.flames) f.visible = false; for (const s of this.joints) { s.j.settings.gravityDir.copy(s.d); s.j.settings.gravityPower = s.g; } this.face('happy', dt); this.vrm.update(Math.min(dt, 1 / 30));

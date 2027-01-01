@@ -108,7 +108,10 @@ function onEvent(e) {
   if (e.type === 'count') { $('#count').textContent = e.n || 'JAZDA!'; replay($('#count')); }
   if (e.type === 'land') { snow.burst(x, y, z, clamp(e.impact * 4, 8, 60), 4 + e.impact * 0.3, white, 0.8, 0.28, 0.25); if (r === me) shake = Math.max(shake, clamp(e.impact / 40, 0, 0.35)); }
   if (e.type === 'hit') { spark.burst(x, y + 1.1, z, 26, 9, fire, 0.45, 0.13); wave(x, y + 1, z, 0xffffff, 2.4); if (mine) { shake = 0.4; slow = 0.07; } if (r === me) hurt = 1; }
-  if (e.type === 'crash') { snow.burst(x, y + 0.3, z, 90, 8, white, 1.3, 0.45, 0.5); if (r === me) { shake = 0.7; hurt = 1; } if (e.by && e.by !== r) feed(`${e.by.char.name} nokautuje: ${r.char.name}`); }
+  if (e.type === 'crash') { if (r === me) { shake = 0.5; hurt = 1; slow = 0.16; } if (e.by && e.by !== r) feed(`${e.by.char.name} nokautuje: ${r.char.name}`); }
+  // Każde uderzenie ciała o śnieg albo przeszkodę wzbija śnieg dokładnie w miejscu styku.
+  if (e.type === 'thud') { const k = clamp(e.v / 14, 0.15, 1); snow.burst(e.x, e.y, -e.s, 10 + 38 * k, 3 + 6 * k, white, 0.5 + 0.5 * k, 0.14 + 0.2 * k, 0.45); if (r === me) { shake = Math.max(shake, 0.75 * k); hurt = Math.max(hurt, k * 0.7); } }
+  if (e.type === 'clash') { const q = e.by, k = clamp(e.v / 12, 0, 1); snow.burst((r.x + q.x) / 2, y + 0.2, -(r.s + q.s) / 2, 10 + 40 * k, 3 + 5 * k, white, 0.8, 0.3); if (mine) shake = Math.max(shake, 0.15 + 0.5 * k); }
   if (e.type === 'boom') { spark.burst(x, y, z, 90, 15, fire, 0.8, 0.3); snow.burst(x, y, z, 50, 9, white, 1.2, 0.5); wave(x, y, z, 0xffa040, 8); shake = Math.max(shake, clamp(1.2 - Math.hypot(e.x - me.x, e.s - me.s) / 40, 0, 0.7)); }
   if (e.type === 'item' && e.kind === 'emp') { wave(x, y + 0.6, z, r.char.c1, 17); wave(x, y + 1, z, r.char.c2, 13); }
   if (e.type === 'pickup') spark.burst(x, y + 1, z, 24, 6, cols[r.char.id], 0.5, 0.12);
@@ -123,7 +126,7 @@ function onEvent(e) {
 const avaNear = () => (race?.ava && !me.done ? clamp(1 - (me.s - race.ava.s) / 90, 0, 1) : 0);
 function drawFx(dt) {
   for (const a of cast) {
-    const r = a.r, v = Math.hypot(r.vx, r.vs), n = a.up, far = Math.abs(r.s - me.s) > 110, side = new V(Math.cos(r.a), 0, Math.sin(r.a)), on = r.state === 'ride' || (r.state === 'crash' && r.y - world.track.ground(r.x, r.s) < 0.25);
+    const r = a.r, v = Math.hypot(r.vx, r.vs), n = a.up, far = Math.abs(r.s - me.s) > 110, side = new V(Math.cos(r.a), 0, Math.sin(r.a)), on = r.state === 'ride';
     side.addScaledVector(n, -side.dot(n)).normalize(); const p = new V(r.x, r.y, -r.s);
     const moved = a.last ? a.last.distanceTo(p) : 0; if (moved > 12) a.ribbons.forEach((q) => q.clear()); a.last = p.clone();
     a.ribbons[0].push(p.clone().addScaledVector(n, 0.045), side, on && v > 1 ? 0.5 : 0);
@@ -134,6 +137,8 @@ function drawFx(dt) {
       const carve = Math.abs(r.lean) + (r.in.brake ? 1.3 : 0) + Math.min(1, (r.slip || 0) / 6), rate = (0.4 + carve * 3.2) * Math.min(1, v / 20) * (dt * 60), k = -Math.sign(r.lean || Math.random() - 0.5), c = Math.sin(r.a), q = Math.cos(r.a);
       for (let i = Math.random() < rate % 1 ? Math.ceil(rate) : Math.floor(rate); i > 0; i--) { const t = Math.random() * 1.3 - 0.8, sp = (1.5 + Math.random() * 5) * carve; snow.add(r.x + c * t + side.x * k * 0.12, r.y + 0.05, -r.s - q * t + side.z * k * 0.12, r.vx * 0.45 + side.x * k * sp, 1 + Math.random() * 3.4 * carve, -r.vs * 0.45 + side.z * k * sp, white, 0.5 + Math.random() * 0.6, 0.1 + 0.13 * carve * Math.random()); }
     }
+    // Sunące ciało orze śnieg tymi częściami, które go dotykają.
+    if (r.doll && v > 3) r.doll.p.forEach((q, i) => { if (r.doll.on[i] === 1 && Math.random() < v * 0.009 * dt * 60) snow.add(q[0], q[1], q[2], r.vx * 0.5 + (Math.random() - 0.5) * v * 0.25, 1 + Math.random() * v * 0.16, -r.vs * 0.5 + (Math.random() - 0.5) * v * 0.25, white, 0.35 + Math.random() * 0.5, 0.1 + Math.random() * 0.17); });
     if (r.state === 'rail') for (let i = 0; i < 3; i++) spark.add(r.x, r.y, -r.s, r.vx * 0.5 + (Math.random() - 0.5) * 7, 1 + Math.random() * 4, -r.vs * 0.5 + (Math.random() - 0.5) * 7, fire, 0.5, 0.07);
     if (r.boosting) for (let i = 0; i < 2; i++) spark.add(r.x - Math.sin(r.a) * 0.5, r.y + 0.9, -r.s + Math.cos(r.a) * 0.5, r.vx * 0.5 + (Math.random() - 0.5) * 2, (Math.random() - 0.5) * 2, -r.vs * 0.5 + (Math.random() - 0.5) * 2, cols[r.char.id], 0.35, 0.16);
     if (r.shield > 0 && !a.bubble) { a.bubble = new THREE.Mesh(new THREE.IcosahedronGeometry(1.15, 3).translate(0, 0.85, 0), new THREE.ShaderMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, uniforms: { c: { value: cols[r.char.id] }, uTime: time }, vertexShader: 'varying vec3 n, e, p; void main(){ p = position; vec4 q = modelViewMatrix * vec4(position, 1.); n = normalMatrix * normal; e = -q.xyz; gl_Position = projectionMatrix * q; }', fragmentShader: 'uniform vec3 c; uniform float uTime; varying vec3 n, e, p; void main(){ float f = pow(1. - abs(dot(normalize(n), normalize(e))), 2.5); float s = smoothstep(.9, 1., sin(p.y * 14. - uTime * 6.)); gl_FragColor = vec4(c * (f * 1.2 + s * .12), 1.); }' })); a.root.add(a.bubble); }
@@ -153,16 +158,16 @@ function drawFx(dt) {
 }
 
 function camera(dt) {
-  const r = me, T = world.track, v = Math.hypot(r.vx, r.vs), travel = v > 3 ? Math.atan2(r.vx, r.vs) : r.a, air = r.state === 'air', p = new V(r.x, r.y, -r.s);
-  camDir += (travel * 0.85 + r.a * (air ? 0 : 0.15) + (air ? travel * 0.15 : 0) - camDir) * (1 - Math.exp(-dt * 5));
-  const orbit = endT > 0 ? Math.min(2.6, endT * 0.5) : 0, a = camDir + orbit, dist = 4.3 + v * 0.03 + (air ? 1.3 : 0), want = new V(r.x - Math.sin(a) * dist, 0, -r.s + Math.cos(a) * dist);
+  const r = me, T = world.track, look = (me.lookF = (me.lookF ?? 5) + ((me.doll ? 1.2 : 5) - (me.lookF ?? 5)) * Math.min(1, dt * 4)), v = Math.hypot(r.vx, r.vs), travel = v > 3 ? Math.atan2(r.vx, r.vs) : r.a, air = r.state === 'air', p = new V(r.x, r.y, -r.s);
+  if (!r.doll || v > 6) camDir += (travel * 0.85 + r.a * (air ? 0 : 0.15) + (air ? travel * 0.15 : 0) - camDir) * (1 - Math.exp(-dt * 5));
+  const orbit = endT > 0 ? Math.min(2.6, endT * 0.5) : 0, a = camDir + orbit, dist = 4.3 + v * 0.03 + (r.fallCam = (r.fallCam || 0) + ((r.doll ? -0.5 : air ? 1.3 : 0) - (r.fallCam || 0)) * Math.min(1, dt * (r.doll || !air ? 4 : 60))), want = new V(r.x - Math.sin(a) * dist, 0, -r.s + Math.cos(a) * dist);
   const gy = T.terrain(want.x, -want.z); want.y = Math.max(r.y + (orbit ? 1.6 : 2.05 + (air ? 0.5 : 0)) + Math.max(0, gy - r.y) * 0.25, gy + 1.15);
   const k = 1 - Math.exp(-dt * 16), ky = 1 - Math.exp(-dt * 8), rel = v * dt; camPos.x += r.vx * dt; camPos.z -= r.vs * dt; camPos.y += (r.state === 'ride' ? r.vy : r.vy) * dt;
   camPos.x += (want.x - camPos.x) * k; camPos.z += (want.z - camPos.z) * k; camPos.y += (want.y - camPos.y) * ky; camPos.y = Math.max(camPos.y, T.terrain(camPos.x, -camPos.z) + 0.8);
   const roof = T.roof(camPos.x, -camPos.z); if (roof < Infinity) camPos.y = Math.min(camPos.y, Math.max(roof - 2.2, T.terrain(camPos.x, -camPos.z) + 0.8));
-  cam.position.copy(camPos); const tgt = p.clone().add(new V(Math.sin(a) * 5 * (orbit ? 0 : 1), (orbit ? 1 : 0.55), -Math.cos(a) * 5 * (orbit ? 0 : 1))); cam.lookAt(tgt);
+  cam.position.copy(camPos); const tgt = p.clone().add(new V(Math.sin(a) * look * (orbit ? 0 : 1), (orbit ? 1 : 0.55), -Math.cos(a) * look * (orbit ? 0 : 1))); cam.lookAt(tgt);
   cam.rotateZ(-r.lean * 0.045 * (air ? 0.3 : 1)); shake *= Math.exp(-dt * 6); const q = time.value * 50; cam.position.x += Math.sin(q * 1.3) * shake * 0.25; cam.position.y += Math.sin(q * 1.9) * shake * 0.25;
-  const fov = 60 + clamp(v - 18, 0, 34) * 0.75 + (r.boosting ? 6 : 0); cam.fov += (fov - cam.fov) * Math.min(1, dt * 4); cam.updateProjectionMatrix();
+  const fov = (r.doll ? 50 : 60) + clamp(v - 18, 0, 34) * 0.75 + (r.boosting ? 6 : 0); cam.fov += (fov - cam.fov) * Math.min(1, dt * 4); cam.updateProjectionMatrix();
   lens.uniforms.k.value += (clamp((v - 26) / 26, 0, 1) * 0.26 + (r.boosting ? 0.24 : 0) - lens.uniforms.k.value) * Math.min(1, dt * 6);
 }
 

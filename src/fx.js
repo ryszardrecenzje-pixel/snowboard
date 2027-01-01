@@ -1,6 +1,7 @@
 // Cząsteczki, ślady na śniegu, opady i dźwięk syntezowany w przeglądarce.
 import * as THREE from 'three';
 import { time, canvasTex } from './world.js';
+import { clamp } from './track.js';
 
 const puff = () => canvasTex(64, 64, (c) => { const g = c.createRadialGradient(32, 32, 0, 32, 32, 32); g.addColorStop(0, 'rgba(255,255,255,1)'); g.addColorStop(0.4, 'rgba(255,255,255,.5)'); g.addColorStop(1, 'rgba(255,255,255,0)'); c.fillStyle = g; c.fillRect(0, 0, 64, 64); });
 
@@ -82,7 +83,8 @@ export class Sound {
   play(e, mine) {
     const k = mine ? 1 : 0.35;
     ({ count: () => this.tone(e.n ? 440 : 880, e.n ? 440 : 880, e.n ? 0.15 : 0.5, 0.35, 'square'), jump: () => this.hiss(900, 0.22, 0.3 * k), land: () => { this.hiss(420, 0.25, 0.6 * k, 'lowpass'); this.tone(90, 45, 0.15, 0.5 * k); }, swing: () => this.hiss(1500, 0.14, 0.3 * k),
-      hit: () => { this.hiss(1100, 0.12, 0.8 * k); this.tone(170, 50, 0.16, 0.8 * k, 'triangle'); }, crash: () => { this.hiss(500, 0.6, 0.9 * k, 'lowpass'); this.tone(120, 35, 0.4, 0.8 * k, 'triangle'); }, boom: () => { this.hiss(300, 0.7, 1 * k, 'lowpass'); this.tone(90, 25, 0.5, 0.9 * k); },
+      hit: () => { this.hiss(1100, 0.12, 0.8 * k); this.tone(170, 50, 0.16, 0.8 * k, 'triangle'); }, crash: () => this.hiss(600, 0.3, 0.5 * k), boom: () => { this.hiss(300, 0.7, 1 * k, 'lowpass'); this.tone(90, 25, 0.5, 0.9 * k); },
+      thud: () => { const p = k * clamp(e.v / 12, 0.2, 1); this.hiss(e.tree ? 900 : 380, 0.1 + 0.25 * p, 1.1 * p, 'lowpass'); this.tone(e.tree ? 190 : 95, 38, 0.12 + 0.14 * p, 0.9 * p, 'triangle'); }, clash: () => { const p = k * clamp(e.v / 10, 0.25, 1); this.hiss(700, 0.14, 0.8 * p); this.tone(140, 60, 0.12, 0.7 * p, 'triangle'); },
       burn: () => this.hiss(2600, 0.3, 0.5 * k, 'highpass'), pad: () => this.tone(220, 900, 0.3, 0.2 * k, 'sawtooth'), ring: () => [660, 990, 1320].forEach((f, i) => this.tone(f, f, 0.2, 0.2 * k, 'sine', i * 0.06)), pickup: () => [520, 780].forEach((f, i) => this.tone(f, f, 0.12, 0.22 * k, 'triangle', i * 0.07)), item: () => this.tone(900, 160, 0.4, 0.25 * k, 'sawtooth'), block: () => this.tone(1400, 700, 0.25, 0.3 * k, 'sine'),
       trick: () => mine && [523, 659, 784].forEach((f, i) => this.tone(f, f, 0.16, 0.12, 'triangle', i * 0.05)), finish: () => mine && [523, 659, 784, 1046].forEach((f, i) => this.tone(f, f, 0.4, 0.25, 'triangle', i * 0.12)) })[e.type]?.();
   }

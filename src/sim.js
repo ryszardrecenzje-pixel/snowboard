@@ -1,5 +1,6 @@
 // Logika wyścigu bez grafiki: fizyka, triki, walka, AI.
 import { clamp, makeTrack, rng } from './track.js';
+import { Ragdoll } from './ragdoll.js';
 
 export const DT = 1 / 60;
 const G = 14, TAU = Math.PI * 2;
@@ -13,6 +14,7 @@ const ATTACKS = {
   punch: { hit: 0.12, len: 0.42, cool: 0.5, reach: 2.7, dmg: 24, push: 8 },
   kick: { hit: 0.22, len: 0.6, cool: 1.15, reach: 3.5, dmg: 42, push: 13 },
 };
+export const RISE = 0.85; // tyle trwa wstawanie na desce
 const wrap = (a) => a - TAU * Math.round(a / TAU);
 const idle = () => ({ steer: 0, tuck: false, brake: false, jump: false, boost: false, punch: false, kick: false, item: false, grab: 0, flip: 0 });
 
@@ -22,7 +24,7 @@ export function makeRider(i, char, human) {
     spin: 0, flip: 0, spinV: 0, flipV: 0, air: 0, grab: 0, grabT: 0, switch: false, ramped: false,
     charge: 0, boost: 40, boosting: false, hp: 100, hurtT: 9, safe: 2, shield: 0, item: null,
     atk: null, cool: 0, side: 1, score: 0, combo: 1, comboT: 0, kos: 0, falls: 0, rail: null, railT: 0,
-    time: 0, done: false, place: i + 1, lean: 0, lane: 0, laneT: 0, in: idle(), prev: idle(), skill: 1, plan: null, stuck: 0,
+    time: 0, done: false, place: i + 1, lean: 0, lane: 0, laneT: 0, in: idle(), prev: idle(), skill: 1, plan: null, stuck: 0, doll: null, rise: 0, jolt: [0, 0, 0],
   };
 }
 
@@ -46,20 +48,28 @@ function award(w, r, name, pts) {
   emit(w, 'trick', { r, name, pts: p });
 }
 
-export function crash(w, r, by) {
+// Szturchnięcie: grafika zamienia je na wychylenie ciała w stronę, w którą poszła siła.
+const jolt = (r, x, y, s) => { r.jolt[0] += x; r.jolt[1] += y; r.jolt[2] += s; };
+
+// hit: przyczyna upadku. Od niej zależy, gdzie ciało dostaje siłę i czy zawodnik jest przytomny.
+export function crash(w, r, by, hit = { kind: 'trip' }) {
   if (r.state === 'crash' || r.safe > 0) return;
-  r.state = 'crash'; r.t = 1.5; r.falls++; r.combo = 1; r.rail = null; r.atk = null; r.charge = 0; r.boosting = false;
-  r.vy = Math.max(r.vy, 3.5); r.vx *= 0.55; r.vs *= 0.55; r.grab = 0;
+  r.doll = new Ragdoll(w.track, r, hit, w.R);
+  r.state = 'crash'; r.t = 0; r.falls++; r.combo = 1; r.rail = null; r.atk = null; r.charge = 0; r.boosting = false;
+  r.grab = r.spin = r.flip = r.spinV = r.flipV = r.lean = 0; r.jolt.fill(0);
   if (by && by !== r) { by.kos++; award(w, by, 'NOKAUT', 350); by.boost = Math.min(100, by.boost + 25); }
-  emit(w, 'crash', { r, by });
+  emit(w, 'crash', { r, by, kind: hit.kind });
 }
 
-export function damage(w, r, by, dmg, push, dir) {
+export function damage(w, r, by, dmg, push, dir, kind = 'punch', at) {
   if (r.state === 'crash' || r.safe > 0 || r.done) return false;
   if (r.shield > 0) { emit(w, 'block', { r }); r.shield = Math.max(0, r.shield - 1.5); return false; }
-  r.hp -= dmg; r.hurtT = 0; r.vx += dir * push; r.vs *= 0.9;
+  r.hp -= dmg; r.hurtT = 0; r.vx += dir * push; r.vs *= 0.9; jolt(r, dir * push, kind === 'kick' ? 3 : 0, -2);
   emit(w, 'hit', { r, by, dmg });
-  if (r.hp <= 0) { r.hp = 0; crash(w, r, by); }
+  if (r.hp <= 0) {
+    const n = by ? Math.hypot(r.x - by.x, r.s - by.s) || 1 : 1;
+    r.hp = 0; crash(w, r, by, { kind, x: by ? (r.x - by.x) / n : dir, z: by ? -(r.s - by.s) / n : 0, at });
+  }
   return true;
 }
 
@@ -76,8 +86,11 @@ function trickName(r) {
 function land(w, r, impact) {
   const flipErr = Math.abs(wrap(r.flip)), spinErr = Math.abs(wrap(r.spin * 2)) / 2;
   r.y = w.track.ground(r.x, r.s);
-  if (flipErr > 0.95 || spinErr > 1.15) { r.safe = Math.min(r.safe, 0); crash(w, r); }
+  if (flipErr > 0.95 || spinErr > 1.15) { r.safe = 0; r.vy = -impact; crash(w, r); }
   else {
+    // Krzywe lądowanie: zawodnik traci tempo i łapie równowagę.
+    const bad = Math.max(flipErr / 0.95, spinErr / 1.15);
+    jolt(r, 0, -impact, 0); if (bad > 0.45) { jolt(r, Math.sin(r.spin * 2) * bad * 7, 0, Math.sin(r.flip) * bad * 9); r.vx *= 1 - bad * 0.2; r.vs *= 1 - bad * 0.2; }
     const { name, pts } = trickName(r);
     if (Math.round(r.spin / Math.PI) % 2) r.switch = !r.switch;
     if (name && pts > 40) award(w, r, name, pts);
@@ -107,7 +120,7 @@ function useItem(w, r) {
   if (k === 'mine') w.shots.push({ kind: k, by: r, x: r.x, y: w.track.ground(r.x, r.s - 3), s: r.s - 3, vx: 0, vs: 0, t: 40 });
   if (k === 'emp') for (const q of w.riders) {
     const dx = q.x - r.x, ds = q.s - r.s;
-    if (q !== r && Math.hypot(dx, ds) < 17) damage(w, q, r, 55, 11, Math.sign(dx) || 1);
+    if (q !== r && Math.hypot(dx, ds) < 17) damage(w, q, r, 55, 11, Math.sign(dx) || 1, 'emp');
   }
 }
 
@@ -117,7 +130,7 @@ function attack(w, r) {
   if (!r.atk.done && r.atk.t >= A.hit) {
     r.atk.done = true;
     const q = nearest(w, r, A.reach);
-    if (q && damage(w, q, r, A.dmg, A.push, Math.sign(q.x - r.x) || r.side)) { r.boost = Math.min(100, r.boost + 9); r.vx -= Math.sign(q.x - r.x) * 1.5; }
+    if (q && damage(w, q, r, A.dmg, A.push, Math.sign(q.x - r.x) || r.side, r.atk.kind)) { r.boost = Math.min(100, r.boost + 9); r.vx -= Math.sign(q.x - r.x) * 1.5; }
   }
   if (r.atk.t > A.len) r.atk = null;
 }
@@ -132,31 +145,44 @@ export function nearest(w, r, reach) {
 }
 
 function respawn(w, r) {
-  const t = w.track;
-  r.x = t.cx(r.s) + clamp(r.x - t.cx(r.s), -t.width(r.s) * 0.5, t.width(r.s) * 0.5);
-  for (let k = 0; k < 12 && t.near(r.s).some((o) => Math.hypot(o.x - r.x, o.s - r.s) < o.r + 2.5); k++) r.s += 2;
-  r.y = t.ground(r.x, r.s); r.a = Math.atan(t.dcx(r.s));
-  const v = Math.max(12, speedOf(r)); r.vx = Math.sin(r.a) * v; r.vs = Math.cos(r.a) * v; r.vy = 0;
-  r.state = 'ride'; r.hp = 100; r.safe = 2; r.spin = r.flip = 0; r.stuck = 0;
+  const t = w.track, x0 = r.x, s0 = r.s, lim = t.def.lava ? t.width(r.s) * 0.85 : t.width(r.s) - 1;
+  r.x = t.cx(r.s) + clamp(r.x - t.cx(r.s), -lim, lim);
+  // Nie wstaje z nosem w drzewie ani w skale.
+  for (let k = 0; k < 12; k++) { const o = t.near(r.s).find((o) => Math.abs(o.x - r.x) < o.r + 1.3 && o.s - r.s > -o.r - 1 && o.s - r.s < 9); if (!o) break; r.x = o.x + (Math.sign(t.cx(r.s) - o.x) || 1) * (o.r + 1.4); }
+  const v = clamp(speedOf(r), 11, 18), dir = Math.atan(t.dcx(r.s)), fell = !!r.doll;
+  r.y = t.ground(r.x, r.s); r.a = dir + clamp(wrap(Math.atan2(r.vx, r.vs) - dir), -0.5, 0.5) * (fell ? 1 : 0);
+  r.vx = Math.sin(r.a) * v; r.vs = Math.cos(r.a) * v; r.vy = 0;
+  r.state = 'ride'; r.hp = 100; r.safe = 2.2; r.spin = r.flip = 0; r.stuck = 0; r.doll = null; r.jolt.fill(0);
+  // Wstaje w miejscu, w którym się zatrzymał. Przeniesienie z daleka pokazujemy bez płynnego przejścia.
+  r.rise = !fell || Math.hypot(r.x - x0, r.s - s0) > 8 ? 0 : RISE;
   emit(w, 'respawn', { r });
+}
+
+function stepCrash(w, r) {
+  const T = w.track, d = r.doll, push = [0, 0, 0], off = r.x - T.cx(r.s), lim = T.width(r.s) + 7;
+  r.t += DT;
+  if (Math.abs(off) > lim) push[0] = -Math.sign(off) * Math.min(14, (Math.abs(off) - lim) * 4);
+  if (d.kind === 'snow' && r.t < 1.3) { // masy śniegu niosą i obracają ciało
+    const k = 2.6; push[0] += -r.vx * k + Math.sin(r.t * 9 + r.i) * 14; push[1] += 11 + Math.sin(r.t * 13) * 12; push[2] += (-25 + r.vs) * k;
+  }
+  d.step(r, w.R, DT, push);
+  for (const q of d.thuds.splice(0)) emit(w, 'thud', { r, v: q.v, x: q.x, y: q.y, s: -q.z, part: q.part, tree: q.tree });
+  const near = r.y - T.ground(r.x, r.s) < 0.3;
+  if ((r.t > 1.15 && near && speedOf(r) < 7) || (r.t > 2.5 && near) || r.t > 4) respawn(w, r);
 }
 
 function stepRider(w, r) {
   const T = w.track, I = r.in, P = r.prev, press = (k) => I[k] && !P[k];
-  for (const k of ['safe', 'shield', 'cool']) r[k] = Math.max(0, r[k] - DT);
+  for (const k of ['safe', 'shield', 'cool', 'rise']) r[k] = Math.max(0, r[k] - DT);
   r.hurtT += DT; if (r.hurtT > 3 && r.state !== 'crash') r.hp = Math.min(100, r.hp + 7 * DT);
   if (r.comboT > 0 && r.state !== 'air' && (r.comboT -= DT) <= 0) r.combo = 1;
 
   if (r.state === 'crash') {
-    r.t -= DT; r.vy -= G * DT;
-    const f = Math.exp(-1.1 * DT); r.vx *= f; r.vs *= f;
-    r.x += r.vx * DT; r.s += r.vs * DT; r.y += r.vy * DT;
-    const g = T.ground(r.x, r.s); if (r.y < g) { r.y = g; r.vy = Math.abs(r.vy) * 0.3; }
-    if (r.t <= 0) respawn(w, r);
+    stepCrash(w, r);
     return;
   }
 
-  if (r.cool <= 0 && !r.atk && !I.grab && (press('punch') || press('kick'))) {
+  if (r.cool <= 0 && !r.rise && !r.atk && !I.grab && (press('punch') || press('kick'))) {
     r.atk = { kind: press('kick') ? 'kick' : 'punch', t: 0 };
     const q = nearest(w, r, 6); r.side = q ? Math.sign(q.x - r.x) || 1 : r.side;
     r.cool = ATTACKS[r.atk.kind].cool; emit(w, 'swing', { r });
@@ -165,7 +191,7 @@ function stepRider(w, r) {
   if (press('item') && r.item) useItem(w, r);
 
   const dir = Math.atan(T.dcx(r.s));
-  r.boosting = I.boost && r.boost > 0 && !r.done;
+  r.boosting = I.boost && r.boost > 0 && !r.done && !r.rise;
   if (r.boosting) { r.boost = Math.max(0, r.boost - 21 * DT); }
 
   if (r.state === 'rail') {
@@ -217,7 +243,7 @@ function stepRider(w, r) {
   let g = T.ground(r.x, r.s);
 
   if (r.state === 'ride') {
-    if (g - r.y > 0.8 && T.rampY(r.x, r.s) > 0.6) { r.x = ox; r.vx *= -0.35; g = T.ground(r.x, r.s); } // bok skoczni
+    if (g - r.y > 0.8 && T.rampY(r.x, r.s) > 0.6) { r.x = ox; jolt(r, -r.vx * 1.4, 0, 0); r.vx *= -0.35; g = T.ground(r.x, r.s); } // bok skoczni
     const nvy = (r.y - ground) + r.vy - G * DT, gap = r.y + nvy * DT - g;
     const jump = P.jump && !I.jump;
     if (jump) { takeOff(r, Math.max(0, clamp(r.vy, -14, 12)) + clamp(r.vy, -14, 0) * 0.75 + 4.2 + r.charge * 3.6); r.y = Math.max(r.y, g) + 0.05; r.ramped = wasRamp; emit(w, 'jump', { r }); r.charge = 0; }
@@ -258,16 +284,18 @@ function stepRider(w, r) {
     if (d > m || r.y - T.terrain(o.x, o.s) > (o.r < 0.5 ? 8 : o.r * 1.1)) continue;
     const n = d || 1, into = -(r.vx * dx + r.vs * ds) / n;
     r.x = o.x + (dx / n) * m; r.s = o.s + (ds / n) * m;
+    // Mocne uderzenie przejmuje ciało z pełnym pędem: owija się o drzewo albo przelatuje nad skałą.
+    if (into > 9 && r.safe <= 0) { crash(w, r, null, { kind: 'tree' }); return; }
     if (into > 0) { r.vx += (dx / n) * into * 1.3; r.vs += (ds / n) * into * 1.3; }
-    if (into > 9 && r.safe <= 0) crash(w, r); else if (into > 2) emit(w, 'bump', { r });
+    if (into > 2) { jolt(r, (dx / n) * into * 1.3, 0, (ds / n) * into * 1.3); emit(w, 'bump', { r }); }
   }
   const off = r.x - T.cx(r.s), lim = T.width(r.s) + 9;
   if (Math.abs(off) > lim) r.vx -= Math.sign(off) * (Math.abs(off) - lim) * 5 * DT;
   const edge = Math.abs(off) - T.width(r.s);
-  if (T.inCave(r.s) && edge > 5.4) { r.x -= Math.sign(off) * (edge - 5.4); if (r.vx * off > 0) r.vx *= -0.4; }
+  if (T.inCave(r.s) && edge > 5.4) { r.x -= Math.sign(off) * (edge - 5.4); if (r.vx * off > 0) { if (Math.abs(r.vx) > 3) { jolt(r, -r.vx * 1.4, 0, 0); emit(w, 'bump', { r }); } r.vx *= -0.4; } }
   if (T.def.lava && edge > 3 && edge < 10 && r.state === 'ride' && r.safe <= 0 && !r.done) {
     if (r.hurtT > 0.3) { r.hurtT = 0; emit(w, 'burn', { r }); }
-    r.hp -= 55 * DT; if (r.hp <= 0) { r.hp = 0; crash(w, r); return; }
+    r.hp -= 55 * DT; if (r.hp <= 0) { r.hp = 0; crash(w, r, null, { kind: 'lava', x: -Math.sign(off) }); return; }
   }
   r.stuck = speedOf(r) < 4 && !r.done ? r.stuck + DT : 0;
   if (Math.abs(off) > lim + 24 || r.stuck > 2.5) respawn(w, r);
@@ -344,7 +372,7 @@ function stepShots(w) {
     for (const r of w.riders) {
       if ((r === q.by && q.kind === 'rocket') || (r === q.by && q.t > 38.5) || r.state === 'crash') continue;
       if (Math.hypot(r.x - q.x, r.s - q.s) < 2.1 && Math.abs(r.y + 0.8 - q.y) < 2.4) {
-        q.t = -1; damage(w, r, q.by, q.kind === 'rocket' ? 75 : 100, 7, Math.sign(r.x - q.x) || 1); emit(w, 'boom', { x: q.x, y: q.y, s: q.s }); break;
+        q.t = -1; damage(w, r, q.by, q.kind === 'rocket' ? 75 : 100, 7, Math.sign(r.x - q.x) || 1, 'blast', [q.x - q.vx * 0.02, q.y - 0.5, -q.s + q.vs * 0.02]); emit(w, 'boom', { x: q.x, y: q.y, s: q.s }); break;
       }
     }
   }
@@ -357,10 +385,31 @@ function stepAvalanche(w) {
   a.s += 27 * DT; // Trzyma się blisko gracza, ale nie wpada przez to na zawodników daleko za nim.
   if (me && !me.done) a.s = Math.max(a.s, Math.min(me.s - 200, Math.min(...live.map((r) => r.s)) - 60));
   const hit = live.filter((r) => r.s < a.s && r.state !== 'crash' && r.safe <= 0);
-  for (const r of hit) { emit(w, 'buried', { r }); crash(w, r); }
+  for (const r of hit) { emit(w, 'buried', { r }); crash(w, r, null, { kind: 'snow' }); }
   if (hit.length) a.s = Math.min(...hit.map((r) => r.s)) - 130;
 }
 export const gust = (w) => (w.track.def.wind || 0) * Math.max(0, Math.sin(w.time * 0.9)) ** 2 * Math.sign(Math.sin(w.time * 0.45));
+
+// Zderzenie dwóch zawodników: wymiana pędu wzdłuż linii styku, więc liczy się kąt i różnica prędkości.
+function collide(w, a, b) {
+  const dx = b.x - a.x, ds = b.s - a.s, d = Math.hypot(dx, ds), ca = a.state === 'crash', cb = b.state === 'crash';
+  if (d > 1.15 || d === 0 || Math.abs(a.y - b.y) > 1.5 || a.state === 'rail' || b.state === 'rail' || (ca && cb)) return;
+  const nx = dx / d, ns = ds / d, hit = (a.vx - b.vx) * nx + (a.vs - b.vs) * ns;
+  if (ca || cb) { // najechanie na leżącego
+    const [down, up, k] = ca ? [a, b, -1] : [b, a, 1];
+    if (hit < 2 || w.time - (up.tripT ?? -9) < 0.6) return;
+    up.tripT = w.time; down.doll.push(nx * k * hit * 0.35, 1.2, -ns * k * hit * 0.35);
+    up.vx *= 0.88; up.vs *= 0.88; jolt(up, -nx * k * hit * 0.5, 2, -ns * k * hit * 0.5); emit(w, 'clash', { r: up, by: down, v: hit }); return;
+  }
+  const k = (1.15 - d) / 2; a.x -= nx * k; b.x += nx * k; a.vx -= nx * 0.5; b.vx += nx * 0.5;
+  if (hit <= 0) return;
+  const slower = speedOf(a) < speedOf(b), j = hit * 0.62; a.vx -= nx * j; a.vs -= ns * j; b.vx += nx * j; b.vs += ns * j;
+  if (hit < 1.5) return;
+  jolt(a, -nx * j * 1.6, 0, -ns * j * 1.6); jolt(b, nx * j * 1.6, 0, ns * j * 1.6);
+  emit(w, 'clash', { r: a, by: b, v: hit });
+  // Przy dużej różnicy prędkości przewraca się wolniejszy, bo to jego zmiata pęd.
+  if (hit > 10) { const [q, by, m] = slower ? [a, b, -1] : [b, a, 1]; if (q.shield <= 0 && !q.done) crash(w, q, by, { kind: 'clash', x: nx * m * hit * 0.35, z: -ns * m * hit * 0.35 }); }
+}
 
 export function step(w) {
   if (w.count > 0) { const a = Math.ceil(w.count); w.count -= DT; if (Math.ceil(w.count) !== a) emit(w, 'count', { n: Math.ceil(w.count) }); if (w.count > 0) return; }
@@ -369,9 +418,7 @@ export function step(w) {
   stepShots(w);
   if (w.ava) stepAvalanche(w);
   for (let i = 0; i < w.riders.length; i++) for (let j = i + 1; j < w.riders.length; j++) {
-    const a = w.riders[i], b = w.riders[j], dx = b.x - a.x, ds = b.s - a.s, d = Math.hypot(dx, ds);
-    if (d > 1.15 || d === 0 || Math.abs(a.y - b.y) > 1.5 || a.state === 'rail' || b.state === 'rail') continue;
-    const k = (1.15 - d) / 2, nx = dx / d; a.x -= nx * k; b.x += nx * k; a.vx -= nx * 1.2; b.vx += nx * 1.2;
+    collide(w, w.riders[i], w.riders[j]);
   }
   for (const r of w.riders) if (!r.done && r.s >= w.track.L) {
     r.done = true; r.time = w.time; r.place = w.riders.filter((q) => q.done).length; emit(w, 'finish', { r });

@@ -50,6 +50,8 @@ Działa też pad: A skok, X cios, Y zamach, B broń, RT dopalacz.
 
 - Triki, pierścienie, poręcze i nokauty ładują dopalacz. Seria trików podnosi mnożnik.
 - Lądowanie w połowie salta kończy się upadkiem. Obrót o 180° jest w porządku.
+- Upadki liczy fizyka (`src/ragdoll.js`), więc każdy wygląda inaczej. Liczy się prędkość, obrót i przyczyna: cios, kopniak, wybuch, impuls EMP, drzewo, lawa albo lawina.
+- Zderzenia z rywalami przekazują pęd. Lekkie wytrącają z równowagi, a wjazd z dużą różnicą prędkości przewraca wolniejszego.
 - Gdy Równowaga spadnie do zera, zawodnik się przewraca. Po chwili spokoju pasek się odnawia.
 - Skrzynki dają rakietę, falę EMP, tarczę albo minę.
 
