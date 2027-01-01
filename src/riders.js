@@ -6,7 +6,6 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { clamp, smooth } from './track.js';
 import { canvasTex, time } from './world.js';
 import { dress } from './outfit.js';
-import { ATTACKS } from './sim.js';
 import { ID } from './ragdoll.js';
 
 const V = THREE.Vector3, QN = THREE.Quaternion;
@@ -158,14 +157,13 @@ class Avatar {
       const q = this.ik(L, s + 'LowerLeg', s + 'Foot', at, hq, ank, new V(k2 * 0.42, 0, 1)); this.set(s + 'Foot', q.clone().invert().multiply(toe));
       const A = s + 'UpperArm', sh = R[A].clone().sub(R.chest).applyQuaternion(cq).add(chest), t = new V(p[s[0] + 'x'], p[s[0] + 'y'] * sz - p.drop * 0.9, p[s[0] + 'z']);
       if (o.abs?.[s]) t.y = p[s[0] + 'y'];
-      if (o.reach?.[s]) t.lerp(o.reach[s], o.reach.k); // pięść idzie tam, gdzie naprawdę jest rywal
       const aq = this.ik(A, s + 'LowerArm', s + 'Hand', sh, cq, t, new V(k2 * 0.5, -0.5, -0.8)); this.set(s + 'Hand', aq ? new QN() : new QN());
     }
   }
 
   // r: zawodnik z symulacji, n: normalna stoku.
   update(r, n, dt) {
-    const sw = r.switch ? -1 : 1, air = r.state === 'air', o = {}, t = time.value + r.i * 1.7, v = Math.hypot(r.vx, r.vs); let extraYaw = 0, tilt = 0, hop = 0;
+    const sw = r.switch ? -1 : 1, air = r.state === 'air', o = {}, t = time.value + r.i * 1.7, v = Math.hypot(r.vx, r.vs); let extraYaw = 0, tilt = 0;
     o.head = 1.05 * sw; o.lx = 0.44 + 0.03 * Math.sin(t * 5); o.ly = 1.0 + 0.04 * Math.sin(t * 7);
     if (r.state === 'ride') {
       const c = r.lean * sw; o.drop = 0.17 + Math.abs(r.lean) * 0.13 + 0.012 * Math.sin(t * 13) * Math.min(1, v / 25); o.pitch = 0.3 + c * 0.25; o.hz = -0.04 - c * 0.1; o.rz = 0.12 + c * 0.3; o.ly += c < 0 ? 0.18 : 0; o.ry = 0.98 + Math.max(0, c) * -0.35;
@@ -176,26 +174,6 @@ class Avatar {
     if (air) { Object.assign(o, { drop: 0.3, pitch: 0.42, lx: 0.55, ly: 1.22, lz: 0.1, rx: -0.55, ry: 1.25, rz: 0 }); if (Math.abs(r.spinV) + Math.abs(r.flipV) > 2) Object.assign(o, { drop: 0.45, pitch: 0.75, lx: 0.25, ly: 0.95, lz: 0.3, rx: -0.25, ry: 0.95, rz: 0.3 }); }
     if (r.grab) { o.abs = {}; o.drop = 0.64; o.pitch = 1.15; if (r.grab === 1) { o.abs.right = true; Object.assign(o, { rx: -0.06, ry: 0.08, rz: 0.17, roll: 0.3, lx: 0.6, ly: 1.35, lz: -0.25 }); tilt = 0.25; } else { o.abs.left = true; Object.assign(o, { lx: 0.12, ly: 0.08, lz: -0.16, pitch: 0.55, roll: -0.75, hz: 0.08, rx: -0.5, ry: 1.5, rz: 0.1 }); tilt = -0.55; } }
     if (r.state === 'rail') Object.assign(o, { drop: 0.3, pitch: 0.35, lx: 0.6, ly: 1.15 + 0.1 * Math.sin(t * 9), rx: -0.6, ry: 1.15 - 0.1 * Math.sin(t * 9) });
-    if (r.atk) {
-      const a = r.atk, d = r.side * sw, A = ATTACKS[a.kind], back = smooth(0, A.hit * 0.55, a.t) * (1 - smooth(A.hit * 0.55, A.hit, a.t)), e = smooth(A.hit * 0.45, A.hit, a.t) * (1 - smooth(A.hit + 0.09, A.len, a.t)); o.fast = true;
-      // d > 0: rywal przed piersią, d < 0: rywal za plecami. back to zamach, e to wyprost.
-      const arm = a.kind === 'jab' ? 'left' : 'right', hand = (x, y, z) => { const k = arm[0]; o[k + 'x'] = x; o[k + 'y'] = y; o[k + 'z'] = z; }, guard = arm === 'left' ? 'r' : 'l';
-      if (a.kind === 'board') {
-        // Obrót w wyskoku: deska zatacza koło i trafia dziobem.
-        const u = smooth(0.06, 0.52, a.t); extraYaw += -r.side * (u * Math.PI * 2 - back * 0.5); hop = Math.sin(Math.min(1, a.t / 0.62) * Math.PI) * 0.55; tilt = -0.5 * d * Math.sin(u * Math.PI); Object.assign(o, { drop: 0.34 + 0.16 * back, lx: 0.75, rx: -0.75, ly: 1.25, ry: 1.25, pitch: 0.45, roll: -0.35 * Math.sin(u * Math.PI) });
-      } else if (a.kind === 'sweep') {
-        // Niskie podcięcie: przysiad do ziemi z podparciem, a ogon deski kosi nogi.
-        const u = smooth(0.08, 0.3, a.t) * (1 - smooth(0.36, 0.64, a.t)); extraYaw += -r.side * u * 1.9; Object.assign(o, { drop: 0.2 + 0.4 * Math.max(back, u), pitch: 0.5, hz: -0.16 * u, roll: 0.55 * u, lx: 0.62, ly: 1.15, lz: -0.1 }); o.abs = { right: u > 0.3 }; o.rx = -0.34; o.ry = 0.98 - 0.86 * u; o.rz = -0.24 * u;
-      } else if (a.kind === 'ram') {
-        // Taran barkiem: ręce złożone przy tułowiu, całe ciało wyrzucone w rywala.
-        const u = smooth(0, 0.1, a.t) * (1 - smooth(0.35, 0.6, a.t)); Object.assign(o, { drop: 0.34, pitch: 0.55 + 0.35 * d * u, roll: 0, hz: 0.2 * d * u, twist: 0.25 + 0.95 * d * u, lx: 0.16, ly: 1.12, lz: 0.26, rx: -0.14, ry: 1.16, rz: 0.24, head: 0.5 * sw, nod: 0.1 }); tilt = 0.3 * d * u;
-      } else {
-        const up = a.kind === 'upper', hook = a.kind === 'hook', s = arm === 'left' ? 1 : -1;
-        Object.assign(o, { twist: 0.25 - s * d * (1.0 * e - 0.7 * back), drop: 0.2 + (up ? 0.24 * back - 0.14 * e : 0.04 * back), pitch: 0.22 + 0.16 * d * e - (up ? 0.3 * e : 0), roll: hook ? -0.25 * s * e : 0, hz: 0.1 * d * e, head: (1.05 - 0.75 * e) * sw, nod: -0.05 });
-        hand(s * (0.24 + 0.1 * back + (hook ? 0.22 * (1 - e) : 0)), up ? 0.8 - 0.1 * back + 0.75 * e : 1.28, (0.24 - 0.3 * back) * (d > 0 ? 1 : -1) + 0.5 * d * e); o[guard + 'x'] = -s * 0.16; o[guard + 'y'] = 1.24; o[guard + 'z'] = 0.22;
-        const q = a.hit || a.q; if (q && e > 0.05 && Math.hypot(q.x - r.x, q.s - r.s) < 2.4) { const t2 = this.local(q.doll ? q.doll.p[ID.head] : [q.x, q.y + (up ? 1.18 : 1.24) * this.size - (q.in.tuck ? 0.25 : 0), -q.s]); o.reach = { [arm]: t2, k: smooth(0, 0.8, e) }; }
-      }
-    }
     this.sway(r, o, dt);
     if (r.done && r.state === 'ride') Object.assign(o, { ly: 1.75, lx: 0.3, ry: 1.75, rx: -0.3, lz: 0, rz: 0, drop: 0.1 + 0.05 * Math.sin(t * 9), pitch: 0 });
     // Wstawanie: najpierw przysiad z podparciem, potem wyprost.
@@ -210,7 +188,7 @@ class Avatar {
     this.root.position.set(r.x, r.y, -r.s);
     this.root.quaternion.setFromUnitVectors(new V(0, 1, 0), this.up).multiply(eul(0, -r.a, 0));
     const h = air ? 0.75 : 0; this.pv = (this.pv || 0) + (h - (this.pv || 0)) * Math.min(1, dt * 14);
-    this.pivot.position.y = this.pv + hop; this.lift.position.y = -this.pv;
+    this.pivot.position.y = this.pv; this.lift.position.y = -this.pv;
     this.swYaw = r.switch ? Math.PI : 0;
     this.pivot.quaternion.copy(eul(r.flip, 0, -r.lean * (r.state === 'ride' ? 0.5 : 0.1))).multiply(eul(0, -r.spin + this.swYaw - extraYaw, tilt * 0.6));
     if (up > 0 && this.fell) this.standUp(1 - up);
@@ -220,7 +198,7 @@ class Avatar {
   finish(r, t, v, dt) {
     const boost = r.boosting ? 1 : 0; this.fl = (this.fl || 0) + (boost - (this.fl || 0)) * Math.min(1, dt * 12);
     for (const f of this.pack.userData.flames) { f.scale.set(1, Math.max(0.001, this.fl * (1 + 0.35 * Math.sin(t * 60))), 1); f.visible = this.fl > 0.03; }
-    this.grip(r, dt); this.face(r.atk || r.state === 'crash' ? 'angry' : r.comboT > 3 || r.done ? 'happy' : null, dt);
+    this.grip(r, dt); this.face(r.stun > 0 || r.state === 'crash' ? 'angry' : r.comboT > 3 || r.done ? 'happy' : null, dt);
     const back = new V(-r.vx, -2, r.vs).normalize(); for (const s of this.joints) { s.j.settings.gravityDir.copy(back); s.j.settings.gravityPower = s.g + Math.min(0.5, v * 0.011) * (0.8 + 0.3 * Math.sin(t * 21)); }
     this.vrm.update(Math.min(dt, 1 / 30));
   }
@@ -234,12 +212,12 @@ class Avatar {
     // Zawodnik stoi bokiem: pchnięcie w prawo to skłon w przód, a w przód trasy to przechył na lewo.
     o.pitch = (o.pitch ?? 0.26) + fx * 1.1; o.roll = (o.roll ?? 0) + fz * 1.0; o.hz = (o.hz ?? -0.03) - fx * 0.16; o.hx = (o.hx ?? 0) - fz * 0.12; o.nod = (o.nod ?? -0.1) - fx * 0.5;
     o.drop = clamp((o.drop ?? 0.16) - w.y + a * 0.12, 0.03, 0.62); o.fast = true;
-    if (!r.atk) { const p = Math.atan2(w.vz, w.vx); o.lx = (o.lx ?? 0.42) + a * 0.15; o.rx = (o.rx ?? -0.5) - a * 0.1; o.ly = (o.ly ?? 1.02) + a * (0.3 + 0.35 * Math.sin(p)) - Math.max(0, -w.y) * 0.4; o.ry = (o.ry ?? 0.98) + a * (0.3 - 0.35 * Math.sin(p)) - Math.max(0, -w.y) * 0.4; o.lz = (o.lz ?? 0.22) - fx * 0.7; o.rz = (o.rz ?? 0.12) - fx * 0.7; }
+    { const p = Math.atan2(w.vz, w.vx); o.lx = (o.lx ?? 0.42) + a * 0.15; o.rx = (o.rx ?? -0.5) - a * 0.1; o.ly = (o.ly ?? 1.02) + a * (0.3 + 0.35 * Math.sin(p)) - Math.max(0, -w.y) * 0.4; o.ry = (o.ry ?? 0.98) + a * (0.3 - 0.35 * Math.sin(p)) - Math.max(0, -w.y) * 0.4; o.lz = (o.lz ?? 0.22) - fx * 0.7; o.rz = (o.rz ?? 0.12) - fx * 0.7; }
   }
 
-  // Dłonie: luźno zgięte w jeździe, zaciśnięte w pięść do ciosu, zahaczone o deskę w chwycie.
+  // Dłonie: luźno zgięte w jeździe, zahaczone o deskę w chwycie.
   grip(r, dt) {
-    const fist = r.atk && r.atk.kind !== 'board' && r.atk.kind !== 'sweep' ? 1.45 : 0, want = [fist || (r.grab === 2 ? 1.1 : 0.42), fist || (r.grab === 1 ? 1.1 : 0.42)], g = (this.gr ||= [0.4, 0.4]);
+    const want = [r.grab === 2 ? 1.1 : 0.42, r.grab === 1 ? 1.1 : 0.42], g = (this.gr ||= [0.4, 0.4]);
     for (let i = 0; i < 2; i++) g[i] += (want[i] - g[i]) * Math.min(1, dt * 22);
     for (const [s, n, b] of this.fingers) { const l = s === 'left', a = g[l ? 0 : 1] * (n === 'Thumb' ? 0.35 : 1), m = l ? -1 : 1; b.quaternion.copy(n === 'Thumb' ? eul(0, m * a, (this.flip ? -1 : 1) * m * a * 0.5) : eul(0, 0, (this.flip ? -1 : 1) * m * a)); }
   }

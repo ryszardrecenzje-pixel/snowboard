@@ -1,6 +1,6 @@
 # SnowRush 3D
 
-Wyścig snowboardowy 3D w przeglądarce: kaskaderskie triki, walka na stoku, postacie anime i realistyczne góry, a do tego neonowa przyszłość, wulkan i lodowe jaskinie.
+Wyścig snowboardowy 3D w przeglądarce: kaskaderskie triki, supermoce, ukryte ścieżki, postacie anime i realistyczne góry, a do tego neonowa przyszłość, wulkan i lodowe jaskinie.
 
 ![Neo-Lodowiec 2099](docs/neon.jpg)
 ![Alpejski Grzbiet](docs/alps.jpg)
@@ -9,8 +9,11 @@ Wyścig snowboardowy 3D w przeglądarce: kaskaderskie triki, walka na stoku, pos
 ![Gniew Wulkanu](docs/volcano.jpg)
 ![Kryształowe Jaskinie](docs/caves.jpg)
 ![Przełęcz Zamieci](docs/storm.jpg)
+![Ukryta ścieżka w tunelu](docs/secret.jpg)
 
 ## Trasy
+
+Wyścig trwa około 2,5 minuty.
 
 | Trasa | Co ją wyróżnia |
 | --- | --- |
@@ -38,33 +41,30 @@ Adres z `?demo` na końcu włącza autopilota.
 | A / D lub strzałki | skręt | obrót |
 | W / S | zjazd w przysiadzie / hamulec | salto w przód / w tył |
 | Spacja | przytrzymaj i puść: skok | |
-| J | seria: prosty, sierp, podbródkowy | chwyt Indy (cios, gdy rywal jest tuż obok) |
-| W + J | taran barkiem | |
-| K | zamach deską | chwyt Method (zamach, gdy rywal jest tuż obok) |
-| S + K | podcięcie nóg | |
-| L | broń ze skrzynki | broń ze skrzynki |
+| J / K | | chwyt Indy / Method |
+| L | supermoc ze skrzynki | supermoc ze skrzynki |
 | Shift | dopalacz | dopalacz |
 | Esc / M | pauza / dźwięk | |
 
-Działa też pad: A skok, X cios, Y zamach, B broń, RT dopalacz.
+Działa też pad: A skok, X i Y chwyty w locie, B supermoc, RT dopalacz.
 
 ## Zasady
 
 - Triki, pierścienie, poręcze i nokauty ładują dopalacz. Seria trików podnosi mnożnik.
 - Lądowanie w połowie salta kończy się upadkiem. Obrót o 180° jest w porządku.
-- Upadki liczy fizyka (`src/ragdoll.js`), więc każdy wygląda inaczej. Liczy się prędkość, obrót i przyczyna: rodzaj ciosu, złapana krawędź, wybuch, impuls EMP, drzewo, lawa albo lawina.
-- Znacznik nad rywalem pokazuje cel i jego Równowagę. Gdy robi się różowy, atakujący doskoczy do niego sam. Pełna seria J kończy się nokautem.
+- Upadki liczy fizyka (`src/ragdoll.js`), więc każdy wygląda inaczej. Liczy się prędkość, obrót i przyczyna: złapana krawędź, wybuch, impuls EMP, drzewo, lawa albo lawina.
+- Rywali spowalniają tylko supermoce ze skrzynek: rakieta i mina wybuchają, a fala EMP odbiera sterowność wszystkim w pobliżu. Tarcza chroni.
 - Drzewo trafione środkiem zatrzymuje i zrzuca śnieg z korony, niska skała przerzuca zawodnika górą, a zahaczenie barkiem obraca i zabiera Równowagę.
 - Zderzenia z rywalami przekazują pęd. Lekkie wytrącają z równowagi, a wjazd z dużą różnicą prędkości przewraca wolniejszego.
 - Gdy Równowaga spadnie do zera, zawodnik się przewraca. Po chwili spokoju pasek się odnawia.
-- Skrzynki dają rakietę, falę EMP, tarczę albo minę.
+- Każda trasa ma trzy ukryte ścieżki. Wejście zasłania zaspa za krawędzią trasy, obok której świeci para kryształów. Trzeba się przez nią przebić. W środku czekają doładowania i skrzynka, a przejazd całej ścieżki daje 500 punktów i dopalacz. Menu pokazuje, ile ich już znasz.
 
 ## Kod
 
 | Plik | Rola |
 | --- | --- |
 | `src/track.js` | trasy i pole wysokości |
-| `src/sim.js` | fizyka, triki, walka, AI (bez grafiki) |
+| `src/sim.js` | fizyka, triki, supermoce, AI (bez grafiki) |
 | `src/world.js` | teren, las, niebo, neony |
 | `src/riders.js`, `src/outfit.js` | postacie, pozy, stroje |
 | `src/fx.js` | cząsteczki, ślady, dźwięk |

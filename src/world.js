@@ -228,7 +228,7 @@ function snowMaterial(def, sky, sunDir) {
 }
 
 function terrain(track, mat) {
-  const ds = [0]; while (ds.at(-1) < 24) ds.push(ds.at(-1) + 0.9); for (let k = 1.1; ds.at(-1) < 230; k *= 1.13) ds.push(ds.at(-1) + k);
+  const ds = [0]; while (ds.at(-1) < 24) ds.push(ds.at(-1) + 0.9); while (ds.at(-1) < 68) ds.push(ds.at(-1) + 1.3); // gęsto aż za ukryte ścieżki for (let k = 1.1; ds.at(-1) < 230; k *= 1.13) ds.push(ds.at(-1) + k);
   const D = [...ds.slice(1).reverse().map((d) => -d), ...ds], C = D.length, step = 1.4, s0 = -130, N = Math.ceil((track.L + 420 - s0) / step), ROWS = 40;
   const H = new Float32Array((N + 1) * C), X = new Float32Array((N + 1) * C);
   for (let r = 0; r <= N; r++) { const s = s0 + r * step, c = track.cx(s); for (let i = 0; i < C; i++) { X[r * C + i] = c + D[i]; H[r * C + i] = track.terrain(c + D[i], s); } }
@@ -236,12 +236,13 @@ function terrain(track, mat) {
   for (let r0 = 0; r0 < N; r0 += ROWS) {
     const r1 = Math.min(N, r0 + ROWS), n = (r1 - r0 + 1) * C, pos = new Float32Array(n * 3), nor = new Float32Array(n * 3), lane = new Float32Array(n * 2), idx = [];
     for (let r = r0, v = 0; r <= r1; r++) {
-      const s = s0 + r * step, w = track.width(s), slant = track.dcx(s);
+      const s = s0 + r * step, w = track.width(s), slant = track.dcx(s), way = track.secretAt(s);
       for (let i = 0; i < C; i++, v++) {
         const k = r * C + i, a = Math.max(0, i - 1), b = Math.min(C - 1, i + 1), p = Math.max(0, r - 1), q = Math.min(N, r + 1);
         const hx = (H[r * C + b] - H[r * C + a]) / (D[b] - D[a]), hs = (H[q * C + i] - H[p * C + i]) / ((q - p) * step) - hx * slant;
         const l = Math.hypot(hx, 1, hs);
-        pos.set([X[k], H[k], -s], v * 3); nor.set([-hx / l, 1 / l, hs / l], v * 3); lane.set([D[i], Math.abs(D[i]) - w], v * 2);
+        pos.set([X[k], H[k], -s], v * 3); nor.set([-hx / l, 1 / l, hs / l], v * 3); let e = Math.abs(D[i]) - w; if (way && e > 0) { const t = (Math.abs(X[k] - way.x(s)) - track.HW - (track.def.lava ? 1.5 : 0)) * (track.def.lava ? 16 : 2.5) + 1.9; e = Math.max(Math.min(e, 1.9), Math.min(e, t)); } // ścieżka to puch: bez skał, lawy i sztruksu
+        lane.set([D[i], e], v * 2);
         if (r < r1 && i < C - 1) idx.push(v, v + 1, v + C, v + 1, v + C + 1, v + C);
       }
     }
@@ -381,13 +382,13 @@ function furniture(track, sky, root) {
   const crates = new THREE.InstancedMesh(new THREE.BoxGeometry(1.15, 1.15, 1.15), crateM, track.crates.length), cores = new THREE.InstancedMesh(new THREE.OctahedronGeometry(0.36), glow(c1, 3.5), track.crates.length);
   crates.frustumCulled = cores.frustumCulled = false; root.add(crates, cores);
   // Tyczki wyznaczające trasę.
-  const poles = []; for (let s = 20; s < track.L; s += 17) for (const k of [-1, 1]) poles.push({ s, x: track.cx(s) + k * (track.width(s) + 0.6), k });
+  const poles = []; for (let s = 20; s < track.L; s += 17) for (const k of [-1, 1]) if (!track.onPath(track.cx(s) + k * (track.width(s) + 0.6), s, 0)) poles.push({ s, x: track.cx(s) + k * (track.width(s) + 0.6), k });
   for (const k of [-1, 1]) root.add(...instanced(poles.filter((p) => p.k === k), 200, (a) => {
     const f = (o) => { P.copy(at(o.x, o.s)); Q.identity(); S.set(1, 1, 1); };
     const r = [fill(box(0.07, 1.9, 0.07, 0, 0.9, 0), dark, a, f), fill(mergeGeometries([box(0.1, 0.34, 0.1, 0, 1.75, 0), box(0.03, 0.45, 0.62, 0, 1.25, 0.3)]), k < 0 ? g1 : g2, a, f)]; r.forEach((m) => (m.castShadow = true)); return r;
   }));
   // Bramy.
-  const gates = [[14, 'SNOWRUSH 3D'], [track.L, 'META']]; for (let i = 1; i < 6; i++) if (!track.inCave((track.L * i) / 6)) gates.push([(track.L * i) / 6, `${Math.round(track.L - (track.L * i) / 6)} m`]);
+  const gates = [[14, 'SNOWRUSH 3D'], [track.L, 'META']]; const G = Math.round(track.L / 450); for (let i = 1; i < G; i++) { const s = (track.L * i) / G; if (!track.inCave(s)) gates.push([s, `${Math.round(track.L - s)} m`]); }
   for (const [s, text] of gates) {
     const main = text === 'META' || s < 20, x = track.cx(s), w = track.width(s) + 2.5, y = Math.max(track.terrain(x, s), (track.terrain(x - w, s) + track.terrain(x + w, s)) / 2) + (main ? 8.5 : 9), grp = new THREE.Group();
     for (const k of [-1, 1]) {
@@ -403,22 +404,38 @@ function furniture(track, sky, root) {
     }
   }
   // Lodowe tunele z neonowymi żebrami.
-  if (track.def.caves) {
+  const gateM = new THREE.MeshStandardMaterial({ color: 0xf4f8ff, roughness: 0.9, normalMap: common.lumps, normalScale: new THREE.Vector2(0.5, 0.5) }); gateM.color.set(sky.snow || 0xf4f8ff);
+  const caves = [...(track.def.caves || []).map(([a, b]) => ({ a, b, c: track.cx, w: (s) => track.width(s) + 7, h: 17 })), ...track.secrets.filter((q) => q.tunnel).map((q) => ({ a: q.in, b: q.out, c: q.x, w: () => track.HW + 2.6, h: 9, mound: true }))];
+  {
     const im = new THREE.MeshStandardMaterial({ color: 0x86bfe8, emissive: 0x1a5f9e, emissiveIntensity: 0.38, emissiveMap: common.rock, normalMap: common.rockN, normalScale: new THREE.Vector2(1.6, 1.6), roughness: 0.18, metalness: 0.1, side: THREE.DoubleSide }), SEG = 30;
-    const arc = (s, j, rib) => { const a = (Math.PI * j) / SEG, w = track.width(s) + 7, c = track.cx(s), u = -Math.cos(a) * 0.9999, x = c + u * w, l = track.terrain(c - w, s), r = track.terrain(c + w, s), n = rib ? -0.5 : 1.1 * Math.abs(noise(x / 4, s / 5, 31)) + 0.5 * Math.abs(noise(x / 1.6 + j, s / 2, 32)); return [x + u * n, l + ((r - l) * (u + 1)) / 2 - 1 + 17 * Math.sin(a) + n * Math.sin(a), -s]; };
-    for (const [a, b] of track.def.caves) for (let s0 = a; s0 < b; s0 += 60) {
-      const s1 = Math.min(b, s0 + 60), rows = Math.ceil((s1 - s0) / 2.5), pos = [], uv = [], idx = [];
-      for (let i = 0; i <= rows; i++) for (let j = 0; j <= SEG; j++) { const s = s0 + ((s1 - s0) * i) / rows; pos.push(...arc(s, j)); uv.push(j / 6, s / 9); if (i < rows && j < SEG) { const q = i * (SEG + 1) + j; idx.push(q, q + 1, q + SEG + 1, q + 1, q + SEG + 2, q + SEG + 1); } }
+    const arc = (q, s, j, rib) => { const a = (Math.PI * j) / SEG, w = q.w(s), c = q.c(s), u = -Math.cos(a) * 0.9999, x = c + u * w, l = track.terrain(c - w, s), r = track.terrain(c + w, s), n = rib === 2 ? 2.4 + 0.6 * noise(x / 3, s / 4, 33) : rib ? -0.5 : 1.1 * Math.abs(noise(x / 4, s / 5, 31)) + 0.5 * Math.abs(noise(x / 1.6 + j, s / 2, 32)); return [x + u * n, l + ((r - l) * (u + 1)) / 2 - 1 + q.h * Math.sin(a) + n * Math.sin(a), -s]; };
+    for (const q of caves) for (let { a, b } = q, s0 = a; s0 < b; s0 += 60) {
+      const s1 = Math.min(b, s0 + 60), rows = Math.ceil((s1 - s0) / 2.5), shell = (mode, mat) => {
+      const pos = [], uv = [], idx = [];
+      for (let i = 0; i <= rows; i++) for (let j = 0; j <= SEG; j++) { const s = s0 + ((s1 - s0) * i) / rows; pos.push(...arc(q, s, j, mode)); uv.push(j / 6, s / 9); if (i < rows && j < SEG) { const q = i * (SEG + 1) + j; idx.push(q, q + 1, q + SEG + 1, q + 1, q + SEG + 2, q + SEG + 1); } }
       const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setIndex(idx); g.computeVertexNormals();
-      const m = new THREE.Mesh(g, im); m.receiveShadow = true; root.add(m);
-      for (const s of [s0, s0 + 30]) if (s <= b) root.add(new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(Array.from({ length: SEG + 1 }, (_, j) => new V(...arc(s, j, true)))), 48, s === a ? 0.3 : 0.12, 6), s === s0 ? g1 : g2));
+      const m = new THREE.Mesh(g, mat); m.receiveShadow = true; m.castShadow = mode === 2; root.add(m); };
+      shell(0, im); if (q.mound) shell(2, Object.assign(gateM, { side: THREE.DoubleSide })); // z zewnątrz tunel wygląda jak zaspa
+      for (const s of [s0, s0 + 30]) if (s <= b) root.add(new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(Array.from({ length: SEG + 1 }, (_, j) => new V(...arc(q, s, j, 1)))), 48, s === a ? 0.3 : 0.12, 6), s === s0 ? g1 : g2));
     }
-    const R = rng(44), gems = Array.from({ length: 420 }, () => { const [a, b] = track.def.caves[(R() * 3) | 0], inside = R() < 0.75, s = inside ? a + R() * (b - a) : 60 + R() * (track.L - 60), k = R() < 0.5 ? -1 : 1; return { s, x: track.cx(s) + k * (track.width(s) + 2.6 + R() * (inside ? 3.6 : 16)), h: 0.8 + R() * 2.6, k, t: R(), r: R() * 6 }; });
+    const R = rng(44), open = caves.filter((q) => !q.mound), gems = Array.from({ length: open.length * 140 }, () => { const { a, b } = open[(R() * open.length) | 0], inside = R() < 0.75, s = inside ? a + R() * (b - a) : 60 + R() * (track.L - 60), k = R() < 0.5 ? -1 : 1; return { s, x: track.cx(s) + k * (track.width(s) + 2.6 + R() * (inside ? 3.6 : 16)), h: 0.8 + R() * 2.6, k, t: R(), r: R() * 6 }; }).filter((q) => !track.onPath(q.x, q.s, 2));
+    // Kryształy w tunelach ukrytych ścieżek i po dwa przed każdym wejściem: to jedyna wskazówka.
+    for (const q of track.secrets) {
+      for (const k of [-1, 1]) { const s = q.gate + k * 2.5, x = q.x(s) + k * 5.6; if (Math.abs(x - track.cx(s)) > track.width(s) + 0.8) gems.push({ s, x, h: 1.3, k, t: 0.9, r: q.i }); }
+      if (q.tunnel) for (let s = q.in + 4; s < q.out; s += 5) for (const k of [-1, 1]) if (R() < 0.7) gems.push({ s, x: q.x(s) + k * (track.HW + 1 + R() * 1.2), h: 0.6 + R() * 1.5, k, t: R(), r: R() * 6 });
+    }
     const gem = mergeGeometries([[0, 0, 0, 1], [0.3, 0.1, 0.5, 0.6], [-0.25, 0.2, -0.45, 0.72]].map(([x, z, t, h]) => new THREE.ConeGeometry(0.2, h, 6).translate(0, h / 2, 0).rotateZ(-t).translate(x, 0, z)));
     for (const [m, half] of [[glow(c1, 0.35), 0], [glow(c2, 0.45), 1]]) { m.roughness = 0.08; m.color.copy(half ? c2 : c1); m.flatShading = true; root.add(...instanced(gems.filter((q) => +(q.t > 0.5) === half), 120, (a) => [fill(gem, m, a, (q) => { P.copy(at(q.x, q.s, -0.1)); Q.setFromEuler(new THREE.Euler(0, q.r, q.k * 0.25)); S.setScalar(q.h); })])); }
   }
+  // Zaspa zasłaniająca wejście do ukrytej ścieżki; znika, gdy ktoś się przez nią przebije.
+  const gatesM = track.secrets.map((q) => {
+    // Siatka leży na stoku i wypiętrza się w środku, więc zaspa wyrasta ze śniegu.
+    const g = new THREE.PlaneGeometry(1, 1, 44, 24), a = g.attributes.position, u = g.attributes.uv, k = (q.x(q.gate + 1) - q.x(q.gate - 1)) / 2;
+    for (let i = 0; i < a.count; i++) { const px = a.getX(i) * 2, pz = a.getY(i) * 2, n = noise(px * 3 + 9, pz * 2, q.i + 40), c = px * 8.5, l = pz * 4.5, s = q.gate + l + c * k * -0.7, x = q.x(q.gate) + c + l * k, h = (1 - px ** 4) * (1 - pz * pz) ** 1.5 * (3.5 + 0.9 * n); a.setXYZ(i, x, track.terrain(x, s) + h - 0.06, -s); u.setXY(i, x * 0.3, s * 0.3); }
+    g.computeVertexNormals(); g.computeBoundingSphere(); const o = new THREE.Mesh(g, gateM); o.castShadow = o.receiveShadow = true; root.add(o); return o;
+  });
   // Drony nad trasą.
-  const drones = []; for (let i = 0; i < 6 + track.def.neon * 14; i++) drones.push({ s: 90 + ((track.L - 100) * i) / (6 + track.def.neon * 14), p: i * 2.4 });
+  const drones = []; for (let i = 0; i < track.L / 420 + track.def.neon * 26; i++) drones.push({ s: 90 + ((track.L - 100) * i) / (track.L / 420 + track.def.neon * 26), p: i * 2.4 });
   const dg = mergeGeometries([box(1.1, 0.16, 0.34, 0, 0, 0), box(0.34, 0.2, 1, 0, 0, 0)]), lg = new THREE.TorusGeometry(0.66, 0.04, 6, 24).rotateX(Math.PI / 2);
   const db = new THREE.InstancedMesh(dg, dark, drones.length), dl = new THREE.InstancedMesh(lg, g1, drones.length); db.frustumCulled = dl.frustumCulled = false; root.add(db, dl);
   // Futurystyczne wieże tylko na trasie przyszłości.
@@ -432,7 +449,7 @@ function furniture(track, sky, root) {
           vec3 c = vec3(.012, .018, .035) + lit * mix(c1, vec3(1., .8, .5), h21(floor(g) + 3.)) * .5 + seam * (c2 * .7 + c1 * pulse * 4.);
           float f = exp(-distance(cameraPosition, w) * .0026); gl_FragColor = vec4(mix(fc, c, f), 1.); }`,
     });
-    const list = Array.from({ length: 64 }, () => { const s = 100 + R() * (track.L + 100), k = R() < 0.5 ? -1 : 1; return { s, x: track.cx(s) + k * (55 + R() * 120), h: 50 + R() * 110, w: 5 + R() * 9, r: R() * 6 }; });
+    const list = Array.from({ length: 130 }, () => { const s = 100 + R() * (track.L + 100), k = R() < 0.5 ? -1 : 1; return { s, x: track.cx(s) + k * (55 + R() * 120), h: 50 + R() * 110, w: 5 + R() * 9, r: R() * 6 }; });
     const t = fill(new THREE.CylinderGeometry(0.55, 1, 1, 6).translate(0, 0.5, 0), tm, list, (o) => { P.copy(at(o.x, o.s, -12)); Q.setFromAxisAngle(UP, o.r); S.set(o.w, o.h, o.w); }); t.frustumCulled = false; root.add(t);
   }
   return (w, camS) => {
@@ -443,6 +460,7 @@ function furniture(track, sky, root) {
     });
     drones.forEach((d, i) => { const s = d.s + Math.sin(t * 0.4 + d.p) * 30; P.copy(at(track.cx(s) + Math.sin(t * 0.7 + d.p) * 11, s, 9 + Math.sin(t * 1.9 + d.p))); Q.setFromEuler(new THREE.Euler(0.15, t * 0.5 + d.p, 0.1 * Math.cos(t * 0.7 + d.p))); S.setScalar(1); M.compose(P, Q, S); db.setMatrixAt(i, M); dl.setMatrixAt(i, M); });
     for (const m of [crates, cores, db, dl]) m.instanceMatrix.needsUpdate = true;
+    gatesM.forEach((o, i) => (o.userData.off = track.secrets[i].open));
     rings.forEach((o, i) => { o.rotation.z = t; o.material.emissiveIntensity = track.rings[i].by?.has(0) ? 0.2 : 2.4 + Math.sin(t * 5) * 0.7; });
   };
 }
@@ -481,7 +499,10 @@ export async function buildWorld(scene, renderer, track) {
   for (const [lod, g] of common.trees.entries()) for (const m of instanced(track.trees, 60, (a) => [fill(g.leaf, leafM, a, placeTree), ...(lod ? [] : [fill(g.trunk, barkM, a, placeTree)])])) { m.userData.lod = lod; m.castShadow = lod === 0; m.receiveShadow = lod === 0; root.add(m); chunks.push(m); }
   const place = (o) => { P.set(o.x, track.terrain(o.x, o.s), -o.s); Q.setFromAxisAngle(UP, o.rot); S.setScalar(o.r * (o.kind === 3 ? 1.5 : 1.15)); };
   common.rocks.forEach((g, k) => { for (const m of instanced(track.rocks.filter((r) => r.kind === k), 120, (a) => [fill(g.geo, g.mat, a, place)])) { m.castShadow = m.receiveShadow = true; root.add(m); chunks.push(m); } });
-  const anim = furniture(track, sky, root), far = mountains(sky, haze); root.add(far);
+  const had = new Set(root.children), anim = furniture(track, sky, root);
+  // Trasa ma ponad 5 km, więc skocznie, bramy i poręcze też rysujemy tylko w zasięgu mgły.
+  const box3 = new THREE.Box3(); for (const o of root.children) if (!had.has(o) && !o.isLight && !(o.isInstancedMesh && !o.frustumCulled)) { box3.setFromObject(o); o.userData.s = -(box3.min.z + box3.max.z) / 2; o.userData.half = (box3.max.z - box3.min.z) / 2; chunks.push(o); }
+  const far = mountains(sky, haze); root.add(far);
   if (track.def.sky === 'night') far.add(aurora());
   if (track.def.lava) far.add(volcano(haze));
   scene.add(root);
@@ -490,7 +511,7 @@ export async function buildWorld(scene, renderer, track) {
     root, sky, sunDir: dir, sunSeen: hdr.seen, horizon: hdr.horizon,
     update(cam, focus, now) {
       const s = -cam.position.z;
-      for (const m of chunks) { const d = m.userData.s - s, a = Math.abs(d); m.visible = d > -130 && d < range && (m.userData.lod === undefined || (m.userData.lod === 0 ? a < 95 : a >= 95)); }
+      for (const m of chunks) { const d = m.userData.s - s, a = Math.abs(d); m.visible = d > -130 && d - (m.userData.half || 0) < range && !m.userData.off && (m.userData.lod === undefined || (m.userData.lod === 0 ? a < 95 : a >= 95)); }
       far.position.set(cam.position.x * 0.97, cam.position.y * 0.985, cam.position.z * 0.97);
       // Cień przesuwa się o całe teksele, więc nie drga.
       const k = 88 / SHADOW; P.copy(focus).add(new V(0, 0, -22)); P.set(Math.round(P.x / k) * k, Math.round(P.y / k) * k, Math.round(P.z / k) * k);

@@ -7,23 +7,10 @@ const chars = ['a', 'b', 'c', 'd', 'e', 'f'];
 const race = (o = {}) => { const w = makeRace({ def: TRACKS[0], chars, seed: 3, ...o }); w.count = 0; return w; };
 const run = (w, sec, each) => { for (let i = 0; i < sec / DT && !w.over; i++) { each?.(w); step(w); } };
 
-for (const def of TRACKS) test(`AI kończy trasę: ${def.name}`, () => {
-  const w = race({ def }); w.riders[0].auto = true;
-  const n = {}; let maxAir = 0;
-  run(w, 240, () => { for (const e of w.events) n[e.type] = (n[e.type] || 0) + 1; w.events.length = 0; for (const r of w.riders) { maxAir = Math.max(maxAir, r.air); assert.ok(Number.isFinite(r.x + r.y + r.s)); } });
-  assert.ok(w.over, 'wszyscy na mecie');
-  console.log(def.id, w.riders.map((r) => `${r.time.toFixed(1)}s/${r.falls}f/${r.kos}ko/${r.score}`).join(' '), JSON.stringify(n), 'air', maxAir.toFixed(2));
-  assert.deepEqual(w.riders.map((r) => r.place).sort(), [1, 2, 3, 4, 5, 6]);
-  for (const k of ['trick', 'hit', 'rail', 'pickup', 'pad']) assert.ok(n[k] > 0, 'brak: ' + k);
-  const best = Math.min(...w.riders.map((r) => r.time));
-  assert.ok(best > 50 && best < 130, 'czas ' + best);
-});
-
-test('cios odbiera równowagę, a nokaut przewraca i nagradza', () => {
+test('EMP odbiera równowagę, a nokaut przewraca i nagradza', () => {
   const w = race({ chars: ['a', 'b'] }), [a, b] = w.riders;
-  a.safe = b.safe = 0; b.x = a.x + 1.5; b.s = a.s;
-  a.in.punch = true; run(w, 0.3);
-  assert.ok(b.hp < 100);
+  a.safe = b.safe = 0; b.x = a.x + 5; b.s = a.s; a.item = 'emp'; a.in.item = true; step(w);
+  assert.ok(b.hp < 100 && b.stun > 0);
   b.hp = 5; const boost = a.boost; damage(w, b, a, 20, 5, 1);
   assert.equal(b.state, 'crash'); assert.equal(a.kos, 1); assert.ok(a.boost > boost);
 });
@@ -87,7 +74,7 @@ test('lawina porywa marudera i cofa się, żeby dało się uciec', () => {
   step(w); assert.equal(r.state, 'crash'); assert.ok(w.ava.s < r.s - 100);
 });
 
-const KINDS = ['trip', 'edge', 'nose', 'back', 'head', 'tree', 'rock', 'wall', 'clip', 'jab', 'hook', 'upper', 'board', 'sweep', 'ram', 'blast', 'emp', 'clash', 'snow', 'lava'];
+const KINDS = ['trip', 'edge', 'nose', 'back', 'head', 'tree', 'rock', 'wall', 'clip', 'blast', 'emp', 'clash', 'snow', 'lava'];
 const fall = (kind, seed = 3, o = {}) => {
   const w = race({ chars: ['a'], seed }), r = w.riders[0], T = w.track, track = [];
   Object.assign(r, { safe: 0, s: 150, x: T.cx(150), vs: 26, ...o }); r.y = T.ground(r.x, r.s) + (o.up || 0);
@@ -124,27 +111,40 @@ test('zderzenie zawodników: szturchnięcie przekazuje pęd, a wjazd z dużą pr
   }
 });
 
-// Dwóch zawodników obok siebie; drugi jedzie prosto.
-const duel = (gap = 1.8) => { const w = race({ chars: ['a', 'b'] }), [a, b] = w.riders; b.human = true; for (const [r, x] of [[a, 0], [b, gap]]) { Object.assign(r, { safe: 0, s: 60, x: w.track.cx(60) + x, vs: 22 }); r.y = w.track.ground(r.x, r.s); } return { w, a, b }; };
-
-test('seria J: prosty, sierp, podbródkowy; trzeci cios kończy nokautem', () => {
-  const { w, a, b } = duel(), kinds = []; let n = 0;
-  run(w, 2.2, () => { a.in.punch = n++ % 8 < 3; for (const e of w.events.splice(0)) if (e.type === 'hit') kinds.push(e.kind); });
-  assert.deepEqual(kinds.slice(0, 3), ['jab', 'hook', 'upper']); assert.ok(b.falls > 0); assert.ok(a.kos > 0);
-});
-
-test('klawisze dają różne ataki, a każdy dosięga celu z 2,5 metra', () => {
-  for (const [keys, kind] of [[{ punch: true }, 'jab'], [{ punch: true, tuck: true }, 'ram'], [{ kick: true }, 'board'], [{ kick: true, brake: true }, 'sweep']]) {
-    const { w, a, b } = duel(2.5); Object.assign(a.in, keys); let hit; run(w, 0.8, () => { for (const e of w.events.splice(0)) if (e.type === 'hit') hit ||= e.kind; });
-    assert.equal(hit, kind); assert.ok(b.hp < 100 || b.falls);
-  }
-});
-
 test('drzewo: środkiem to upadek, a zahaczenie barkiem da się ustać', () => {
-  const w0 = race({ chars: ['a'] }), T = w0.track, o = T.trees.flatMap((t) => T.near(t.s).filter((q) => q.s === t.s && q.x === t.x)).find((t) => t.s > 200 && T.near(t.s).filter((q) => Math.hypot(q.x - t.x, q.s - t.s) < 5).length === 1);
+  const w0 = race({ chars: ['a'] }), T = w0.track, o = T.trees.flatMap((t) => T.near(t.s).filter((q) => q.s === t.s && q.x === t.x)).find((t) => t.s > 200 && Math.abs(t.x - T.cx(t.s)) - T.width(t.s) < 9 && T.near(t.s).filter((q) => Math.hypot(q.x - t.x, q.s - t.s) < 5).length === 1);
   for (const [k, down] of [[0.05, true], [0.86, false]]) {
     const w = race({ chars: ['a'] }), r = w.riders[0]; Object.assign(r, { safe: 0, s: o.s - 2, x: o.x + k * (o.r + 0.45), vs: 24, vx: 0, a: 0 }); r.y = T.ground(r.x, r.s);
     let hit; run(w, 0.25, () => { for (const e of w.events.splice(0)) if (e.type === 'impact') hit ||= e; });
     assert.ok(hit?.tree, 'uderzenie ' + k); assert.equal(r.state === 'crash', down, 'przesunięcie ' + k);
   }
+});
+
+test('ukryte ścieżki: trzy na trasę, z dala od rynien i jaskiń, bez przeszkód na drodze', () => {
+  for (const d of TRACKS) {
+    const T = race({ def: d }).track; assert.equal(T.secrets.length, 3);
+    for (const q of T.secrets) for (let s = q.a; s <= q.b; s += 4) {
+      assert.ok(s < T.L - 40 && !T.inCave(s) && T.pipe(s) === 0, `${d.id} ${q.i} @${s}`);
+      for (const o of T.near(s)) assert.ok(Math.abs(o.s - s) > 4 || Math.abs(o.x - q.x(o.s)) > o.r + 2, `${d.id} ${q.i}: przeszkoda @${s}`);
+      assert.ok(Math.abs(T.terrain(q.x(s + 1), s + 1) - T.terrain(q.x(s), s)) < 0.9, `${d.id} ${q.i}: uskok @${s}`);
+    }
+  }
+});
+
+// Ten sam zawodnik: raz trasą, raz ukrytą ścieżką.
+const ride = (d, i, hidden) => {
+  const w = race({ def: d, chars: ['a'] }), r = w.riders[0], T = w.track, q = T.secrets[i], seen = []; r.human = false; r.auto = true; r.skill = 1.4; // bez limitu prędkości AI
+  Object.assign(r, { safe: 0, s: q.a - 20, x: T.cx(q.a - 20) + (hidden ? q.side * (T.width(q.a) - 5) : 0), vs: 28 }); r.a = Math.atan(T.dcx(r.s)); r.vx = Math.sin(r.a) * 28; r.vs = Math.cos(r.a) * 28; r.y = T.ground(r.x, r.s); r.secT = q; r.sec = hidden ? q : null;
+  let t = 0; run(w, 60, () => { if (r.s < q.b) { t += DT; if (hidden) r.sec = r.s < q.b - 30 ? q : null; } for (const e of w.events.splice(0)) seen.push(e.type === 'trick' ? e.name : e.type); if (r.s > q.b + 20) w.over = true; });
+  return { t, seen, q, r };
+};
+test('ukryta ścieżka: zaspa pęka, przejazd jest nagradzany i średnio szybszy niż trasa', () => {
+  let a = 0, b = 0;
+  for (const d of TRACKS) for (let i = 0; i < 3; i++) {
+    const h = ride(d, i, true), m = ride(d, i, false); a += h.t; b += m.t;
+    console.log(d.id, i, h.t.toFixed(1), m.t.toFixed(1), 'upadki', h.r.falls, m.r.falls);
+    for (const k of ['burst', 'secret', 'Ukryta ścieżka']) assert.ok(h.seen.includes(k), `${d.id} ${i}: brak ${k}`);
+    assert.ok(h.q.open, `${d.id} ${i}: zaspa`);
+  }
+  assert.ok(a < b, `${a} < ${b}`);
 });

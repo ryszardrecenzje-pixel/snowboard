@@ -5,7 +5,7 @@ import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { TRACKS, makeTrack, clamp } from './track.js';
-import { makeRace, step, target, DT, LEVELS } from './sim.js';
+import { makeRace, step, DT, LEVELS } from './sim.js';
 import { buildWorld, time, shakeTree } from './world.js';
 import { CHARS, loadAvatar } from './riders.js';
 import { Particles, Crumbs, light, Ribbon, ribbonMat, snowfall, Sound } from './fx.js';
@@ -62,9 +62,9 @@ addEventListener('keyup', (e) => keys.delete(MAP[e.code] || e.code));
 addEventListener('blur', () => { keys.clear(); if (race && !race.ended && race.time > 0 && !url.has('demo')) setPause(true); });
 function readInput(r) {
   const p = [...(navigator.getGamepads?.() || [])].find((g) => g?.connected), b = (i) => !!p?.buttons[i]?.pressed, ax = (i) => (Math.abs(p?.axes[i] || 0) > 0.2 ? p.axes[i] : 0), d = (k) => keys.has(k), air = r.state === 'air';
-  const near = air && race.riders.some((q) => q !== r && Math.hypot(q.x - r.x, q.s - r.s) < 2.6 && Math.abs(q.y - r.y) < 2), j = d('KeyJ') || b(2), k = d('KeyK') || b(3), up = d('KeyW') || ax(1) < -0.5 || b(12), down = d('KeyS') || ax(1) > 0.5 || b(13);
-  // W powietrzu J i K to chwyty, chyba że rywal leci tuż obok.
-  r.in = { steer: clamp((d('KeyD') || b(15) ? 1 : 0) - (d('KeyA') || b(14) ? 1 : 0) + ax(0), -1, 1), tuck: up, brake: down, flip: (down ? 1 : 0) - (up ? 1 : 0), jump: d('Space') || b(0), boost: d('ShiftLeft') || b(7), punch: (!air || near) && j, kick: (!air || near) && k, grab: air && !near ? (j ? 1 : k ? 2 : 0) : 0, item: d('KeyL') || b(1) };
+  const j = d('KeyJ') || b(2), k = d('KeyK') || b(3), up = d('KeyW') || ax(1) < -0.5 || b(12), down = d('KeyS') || ax(1) > 0.5 || b(13);
+  // J i K to chwyty w powietrzu.
+  r.in = { steer: clamp((d('KeyD') || b(15) ? 1 : 0) - (d('KeyA') || b(14) ? 1 : 0) + ax(0), -1, 1), tuck: up, brake: down, flip: (down ? 1 : 0) - (up ? 1 : 0), jump: d('Space') || b(0), boost: d('ShiftLeft') || b(7), grab: air ? (j ? 1 : k ? 2 : 0) : 0, item: d('KeyL') || b(1) };
 }
 
 // ——— Wczytywanie i menu ———
@@ -80,7 +80,7 @@ function buttons(el, list, key, html) {
 }
 function mark() { for (const [el, k] of [['#chars', 'char'], ['#tracks', 'track'], ['#levels', 'level']]) for (const b of $(el).children) b.setAttribute('aria-pressed', b.dataset.id === pick[k]); }
 buttons('#chars', CHARS, 'char', (c) => c.name); buttons('#levels', Object.entries(LEVELS).map(([id, l]) => ({ id, ...l })), 'level', (l) => l.name);
-function trackButtons() { buttons('#tracks', TRACKS, 'track', (t) => { const b = +localStorage['srBest_' + t.id]; return `${t.name}<small>${t.desc}${b ? ` Rekord ${fmt(b)}` : ''}</small>`; }); mark(); }
+function trackButtons() { buttons('#tracks', TRACKS, 'track', (t) => { const b = +localStorage['srBest2_' + t.id], n = (localStorage['srSecret_' + t.id] || '').length; return `${t.name}<small>${t.desc} Ukryte ścieżki: ${n} z ${t.secrets.length}.${b ? ` Rekord ${fmt(b)}` : ''}</small>`; }); mark(); }
 function toMenu() { clearRace(); race = me = null; paused = false; sound.playing = false; trackButtons(); mode('menu'); showChar(); $('#go').focus(); }
 function clearRace() { for (const a of cast) { scene.remove(a.root); for (const r of a.ribbons) { scene.remove(r.m); r.m.geometry.dispose(); } a.bubble && a.root.remove(a.bubble); } cast = []; for (const m of shotMeshes) scene.remove(m); shotMeshes.length = 0; }
 
@@ -98,7 +98,7 @@ async function startRace() {
   if (shown) scene.remove(shown.root); shown = null; clearRace();
   race = makeRace({ def: world.track.def, chars, level: pick.level, humanIndex: 2, seed: (Math.random() * 1e9) | 0 }); me = race.riders[2]; me.auto = url.has('demo');
   // Fizyka używa tej samej trasy co obraz.
-  for (const c of world.track.crates) c.t = 0; for (const r of world.track.rings) delete r.by; race.track = world.track;
+  for (const c of world.track.crates) c.t = 0; for (const r of world.track.rings) delete r.by; for (const q of world.track.secrets) q.open = false; race.track = world.track;
   cast = avs; cast.forEach((a, i) => { scene.add(a.root); a.ribbons = [new Ribbon(scene, 260, 0.17, ribbonMat(world.sky.track || (world.track.def.sky === 'night' ? 0x1a2c4a : 0x7f9dbd), false)), new Ribbon(scene, 30, 0.12, ribbonMat(a.c.c1, true))]; a.up.set(0, 1, 0); a.vrm.springBoneManager?.reset(); a.last = null; a.r = race.riders[i]; });
   $('#board').replaceChildren(...race.riders.map((r) => { const l = document.createElement('li'); l.style.setProperty('--c', r.char.c1); if (r === me) l.className = 'me'; l.textContent = r.char.name; r.li = l; return l; }));
   $('#prog').replaceChildren(...race.riders.map((r) => { const l = document.createElement('i'); l.style.setProperty('--c', r.char.c1); if (r === me) l.className = 'me'; r.dot = l; return l; }));
@@ -124,12 +124,15 @@ function onEvent(e) {
   const [x, y, z] = r ? [r.x, r.y, -r.s] : [e.x, e.y, -e.s];
   if (e.type === 'count') { $('#count').textContent = e.n || 'JAZDA!'; replay($('#count')); }
   if (e.type === 'land') { snow.burst(x, y, z, clamp(e.impact * 4, 8, 60), 4 + e.impact * 0.3, white, 0.8, 0.28, 0.25); snow.burst(x, y, z, clamp(e.impact * 6, 10, 90), 5 + e.impact * 0.3, white, 0.7, 0.03, 0.4); crumbs.burst(x, y + 0.05, z, clamp(e.impact * 2, 2, 30), 3 + e.impact * 0.15, 0.06, chunk, { dir: [r.vx * 0.6, 0, -r.vs * 0.6], spread: 0.5 }); if (r === me) shake = Math.max(shake, clamp(e.impact / 40, 0, 0.35)); }
-  if (e.type === 'hit') {
-    // Śnieg strzepnięty z ubrania leci w stronę ciosu, a mocniejszy cios dłużej zatrzymuje obraz.
-    const big = { jab: 0.5, hook: 0.7, upper: 1.2, board: 1.2, ram: 1.1, sweep: 0.8 }[e.kind] || 1, by = e.by || r, n = Math.hypot(r.x - by.x, r.s - by.s) || 1, dx = (r.x - by.x) / n, dz = -(r.s - by.s) / n, h = y + (e.kind === 'sweep' ? 0.25 : e.kind === 'board' || e.kind === 'ram' ? 0.9 : 1.25), hx = x - dx * 0.22, hz = z - dz * 0.22;
-    for (let i = 0; i < 50 * big; i++) { const a = (Math.random() - 0.5) * 7, b = Math.random() * 6 - 1.5, s = 3 + Math.random() * 9 * big; snow.add(hx, h, hz, r.vx * 0.8 + dx * s - dz * a, b, -r.vs * 0.8 + dz * s + dx * a, white, 0.3 + Math.random() * 0.5, Math.random() < 0.7 ? 0.015 + Math.random() * 0.03 : 0.12 + Math.random() * 0.16); }
-    crumbs.burst(hx, h, hz, 10 * big, 3.5, 0.035, chunk, { dir: [r.vx * 0.8 + dx * 4, 1, -r.vs * 0.8 + dz * 4] }); if (e.kind === 'sweep') crumbs.burst(x, y + 0.1, z, 26, 5, 0.06, chunk, { dir: [r.vx * 0.7, 2, -r.vs * 0.7] });
-    spark.burst(hx, h, hz, 10 * big, 7, fire, 0.25, 0.07); if (mine) { shake = Math.max(shake, 0.28 + 0.3 * big); slow = 0.035 + 0.055 * big; punch = 0.6 * big; } if (r === me) hurt = 0.5 + 0.4 * big;
+  if (e.type === 'hit') { snow.burst(x, y + 1, z, 50, 6, white, 0.6, 0.05, 0.3); spark.burst(x, y + 1, z, 16, 7, fire, 0.3, 0.07); if (mine) { shake = Math.max(shake, 0.5); punch = 0.5; } if (r === me) hurt = 0.9; }
+  if (e.type === 'burst') { // zaspa w wejściu do ukrytej ścieżki rozpada się na bryły i pył
+    const q = e.q, k = Math.atan((q.x(q.gate + 1) - q.x(q.gate - 1)) / 2), X = q.x(q.gate), Y = world.track.terrain(X, q.gate), dir = [r.vx * 0.55, 2.5, -r.vs * 0.55];
+    for (let i = -5; i <= 5; i++) { const bx = X + Math.cos(k) * i, bz = -q.gate + Math.sin(k) * i, h = 1.2 * (1 - Math.abs(i) / 7); crumbs.burst(bx, Y + h, bz, 22, 5, 0.13, chunk, { dir, up: 0.6 }); snow.burst(bx, Y + h, bz, 26, 7, white, 1.3, 0.55, 0.6); snow.burst(bx, Y + h, bz, 24, 8, white, 1.1, 0.035, 0.6); }
+    if (r === me) { shake = Math.max(shake, 0.5); punch = 0.5; }
+  }
+  if (e.type === 'secret' && r === me) {
+    const id = 'srSecret_' + world.track.def.id, had = new Set((localStorage[id] || '').split('').filter(Boolean)), fresh = !had.has(String(e.q.i)); if (!r.auto) { had.add(e.q.i); localStorage[id] = [...had].join(''); }
+    $('#trick strong').textContent = fresh ? 'Odkryta ścieżka!' : 'Ukryta ścieżka'; $('#trick span').textContent = `${new Set([...had].map(String)).size} z ${world.track.secrets.length} na tej trasie`; replay($('#trick'));
   }
   if (e.type === 'impact') {
     const k = clamp(e.v / 20, 0.12, 1.2), n = Math.hypot(r.x - e.o.x, r.s - e.o.s) || 1, nx = (r.x - e.o.x) / n, nz = -(r.s - e.o.s) / n, X = e.x, Y = e.y, Z = -e.s, dir = [nx * 3 + r.vx * 0.25, 1.5, nz * 3 - r.vs * 0.25];
@@ -152,7 +155,7 @@ function onEvent(e) {
   if (e.type === 'buried') { snow.burst(x, y + 1, z, 220, 16, white, 2, 1.1, 0.6); feed(`Lawina porywa: ${r.char.name}`); }
   if (e.type === 'bump' && r === me) shake = 0.25;
   if (e.type === 'trick' && r === me) { $('#trick strong').textContent = e.name; $('#trick span').textContent = `+${e.pts}${r.combo > 1.5 ? `  seria ×${(r.combo - 0.5).toFixed(1)}` : ''}`; replay($('#trick')); }
-  if (e.type === 'finish' && r === me) { const k = 'srBest_' + world.track.def.id, b = +localStorage[k]; race.best = !b || r.time < b; if (race.best && !r.auto) localStorage[k] = r.time; }
+  if (e.type === 'finish' && r === me) { const k = 'srBest2_' + world.track.def.id, b = +localStorage[k]; race.best = !b || r.time < b; if (race.best && !r.auto) localStorage[k] = r.time; }
 }
 
 const avaNear = () => (race?.ava && !me.done ? clamp(1 - (me.s - race.ava.s) / 90, 0, 1) : 0);
@@ -214,15 +217,8 @@ function camera(dt) {
 }
 
 const sunAt = new V();
-// Cel ataku: znacznik nad najbliższym rywalem, pełny, gdy da się już do niego doskoczyć.
-function aim() {
-  const el = $('#aim'), q = !me.done && me.state !== 'crash' && race.count <= 0 ? target(race, me, 11) : null; el.classList.toggle('on', !!q); if (!q) return;
-  const p = new V(q.x, q.y + 1.9, -q.s).project(cam), near = Math.hypot(q.x - me.x, (q.s - me.s) * 0.8) < 4.5; el.classList.toggle('on', p.z < 1); el.classList.toggle('near', near);
-  el.style.transform = `translate(${((p.x + 1) / 2) * innerWidth}px,${((1 - p.y) / 2) * innerHeight}px)`; el.firstElementChild.firstElementChild.style.transform = `scaleX(${q.hp / 100})`;
-}
 let hudT = 0;
 function hud(dt) {
-  aim();
   $('#speed').textContent = Math.round(Math.hypot(me.vx, me.vs) * 3.6); $('#clock').textContent = fmt(me.done ? me.time : race.time);
   $('#hp').style.transform = `scaleX(${me.hp / 100})`; $('#hp').parentNode.classList.toggle('low', me.hp < 35); $('#bo').style.transform = `scaleX(${me.boost / 100})`;
   if ((hudT -= dt) > 0) return; hudT = 0.12;
@@ -233,7 +229,7 @@ function hud(dt) {
   const o = [...race.riders].sort((a, b) => a.place - b.place); if (o.some((r, i) => $('#board').children[i] !== r.li)) $('#board').append(...o.map((r) => r.li));
 }
 function finish() {
-  race.ended = true; sound.playing = false; while (!race.over && race.time < 400) step(race); race.events.length = 0;
+  race.ended = true; sound.playing = false; while (!race.over && race.time < 700) step(race); race.events.length = 0;
   $('#rtitle').textContent = me.place === 1 ? 'Zwycięstwo!' : `${me.place}. miejsce`; $('#rsub').textContent = `${world.track.def.name}, czas ${fmt(me.time)}${race.best ? ', nowy rekord trasy!' : ''}`;
   $('#rows').replaceChildren(...[...race.riders].sort((a, b) => a.place - b.place).map((r) => { const t = document.createElement('tr'); if (r === me) t.className = 'me'; for (const c of [r.place, r.char.name, fmt(r.time), r.score, r.kos]) t.insertCell().textContent = c; return t; }));
   mode('result'); $('#again').focus();
@@ -267,7 +263,7 @@ function frame(now) {
     const T = world.track, s = 34, x = T.cx(s), p = new V(x, T.ground(x, s), -s), t = time.value * 0.25; shown.show(p, 0.35 + Math.sin(t) * 0.35 + Math.PI * -0.5 - 0.3, dt);
     cam.position.set(x - 0.25, p.y + 1.25, -s + 3.9); cam.lookAt(x - 0.25, p.y + 0.98, -s); cam.fov = 40; cam.updateProjectionMatrix(); lens.uniforms.k.value = lens.uniforms.hurt.value = 0; world.update(cam, p, 0);
   }
-  if (rays.enabled) { const s = rays.uniforms, d = sunAt.copy(world.sunSeen), f = cam.getWorldDirection(new V()).dot(d); s.sun.value.copy(d).multiplyScalar(4000).add(cam.position).project(cam).multiplyScalar(0.5).addScalar(0.5); s.asp.value = cam.aspect; s.k.value = world.sky.ray * clamp((f - 0.1) * 2.5, 0, 1) * (world.track.inCave(-cam.position.z) ? 0 : 1); }
+  if (rays.enabled) { const s = rays.uniforms, d = sunAt.copy(world.sunSeen), f = cam.getWorldDirection(new V()).dot(d); s.sun.value.copy(d).multiplyScalar(4000).add(cam.position).project(cam).multiplyScalar(0.5).addScalar(0.5); s.asp.value = cam.aspect; s.k.value = world.sky.ray * clamp((f - 0.1) * 2.5, 0, 1) * (world.track.roof(cam.position.x, -cam.position.z) < Infinity ? 0 : 1); }
   if (!paused) crumbs.step(dt, world.track);
   flakes.uniforms.uC.value.copy(cam.position); snow.flush(); spark.flush(); composer.render(dt);
 }

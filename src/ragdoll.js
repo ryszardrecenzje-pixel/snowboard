@@ -36,12 +36,6 @@ const rot = (v, ax, a) => { const c = Math.cos(a), s = Math.sin(a), i = (ax + 1)
 const near = (i, list, k = 1) => (list.includes(i) ? k : 0);
 const FEET = [foL, foR, nose, tail], LEGS = [...FEET, knL, knR];
 const HITS = {
-  jab: (i, h) => { const k = 0.3 + near(i, [head], 2) + near(i, [neck, shL, shR], 0.9) - near(i, FEET, 0.3); return [h.x * 6 * k, 1.8 * k, h.z * 6 * k]; },
-  hook: (i, h) => { const k = 0.25 + near(i, [head], 1.8) + near(i, [neck], 0.8), a = near(i, [shL, elL, haL], 5) - near(i, [shR, elR, haR], 5); return [h.x * 6 * k + h.z * a, 0.8, h.z * 6 * k - h.x * a]; }, // zakręca ciałem
-  upper: (i, h) => { const k = 0.55 + near(i, [head], 1) + near(i, [neck, shL, shR], 0.55); return [h.x * 3.5 * k, 7 * k, h.z * 3.5 * k]; }, // podrywa z nóg na plecy
-  board: (i, h) => { const k = 0.5 + near(i, [pelvis, belly, hipL, hipR], 0.9) + near(i, [neck], 0.5); return [h.x * 8 * k, 2.6 * k + 1, h.z * 8 * k]; },
-  sweep: (i, h) => { const k = near(i, LEGS, 1); return [h.x * (k ? 8.5 : -2), k ? 4.5 : 0.5, h.z * (k ? 8.5 : -2)]; }, // nogi uciekają, tułów leci w dół
-  ram: (i, h) => { const k = 0.7 + near(i, [shL, shR, neck, belly], 0.5) - near(i, FEET, 0.3); return [h.x * 9 * k, 2.2 * k, h.z * 9 * k]; },
   clip: (i, h) => { const a = near(i, [shL, elL, haL, hipL], 1) - near(i, [shR, elR, haR, hipR], 1), s = Math.sign(h.lat) || 1; return [h.x * 3 + h.z * a * s * 6, 1.5, h.z * 3 - h.x * a * s * 6]; },
   rock: (i) => [0, near(i, LEGS, 3.5) + 2.5, 0],
   back: (i) => [0, near(i, LEGS, 2.5), 0],
@@ -51,10 +45,10 @@ const HITS = {
 };
 
 // Zablokowane stopy: im niżej punkt, tym więcej prędkości traci, więc reszta ciała przelatuje górą.
-const PLANT = { edge: 0.75, nose: 0.6, rock: 0.7, sweep: 0.25, trip: 0.35, tree: 0.1, wall: 0.15, clip: 0.3 };
-const TONE = { trip: 1, edge: 0.9, nose: 0.9, back: 0.9, head: 0.35, tree: 0.3, wall: 0.35, rock: 0.8, clip: 0.8, jab: 0.3, hook: 0.2, upper: 0.12, board: 0.55, sweep: 0.9, ram: 0.7, blast: 0.5, emp: 0, lava: 1.1, snow: 0.7, clash: 0.8 };
+const PLANT = { edge: 0.75, nose: 0.6, rock: 0.7, trip: 0.35, tree: 0.1, wall: 0.15, clip: 0.3 };
+const TONE = { trip: 1, edge: 0.9, nose: 0.9, back: 0.9, head: 0.35, tree: 0.3, wall: 0.35, rock: 0.8, clip: 0.8, blast: 0.5, emp: 0, lava: 1.1, snow: 0.7, clash: 0.8 };
 // Odruch na ziemi: brace podpiera się, curl zwija w kulę, star rozkłada ręce i hamuje, slide zjeżdża nogami w dół stoku.
-const STYLES = { edge: ['brace', 'star'], nose: ['curl', 'brace', 'star'], back: ['slide', 'star', 'slide'], head: ['curl', 'limp'], rock: ['curl', 'brace', 'star'], clip: ['brace', 'slide', 'curl'], tree: ['limp', 'brace'], wall: ['limp', 'brace'], upper: ['limp', 'star'], sweep: ['slide', 'brace'], ram: ['curl', 'slide', 'brace'], blast: ['star', 'curl', 'limp'] };
+const STYLES = { edge: ['brace', 'star'], nose: ['curl', 'brace', 'star'], back: ['slide', 'star', 'slide'], head: ['curl', 'limp'], rock: ['curl', 'brace', 'star'], clip: ['brace', 'slide', 'curl'], tree: ['limp', 'brace'], wall: ['limp', 'brace'], blast: ['star', 'curl', 'limp'] };
 // Kości, które mają trafiać w pień całą długością, a nie tylko końcami.
 const BONES = [[pelvis, belly], [belly, neck], [neck, head], [shL, shR], [hipL, knL], [hipR, knR], [knL, foL], [knR, foR], [foL, foR], [foL, nose], [foR, tail], [shL, elL], [shR, elR]];
 
