@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="pl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>SnowRush 3D</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><path d='M3 24L21 6l8 2L11 26z' fill='%2319e3ff'/></svg>">
+<link rel="stylesheet" href="style.css">
+<script type="importmap">{"imports":{"three":"./vendor/three/three.module.js","three/addons/":"./vendor/addons/","three-vrm":"./vendor/three-vrm/three-vrm.module.min.js"}}</script>
+</head>
+<body class="loading">
+<canvas id="view"></canvas>
+
+<section id="load"><h1>SNOWRUSH<b>3D</b></h1><div class="bar"><i id="loadbar"></i></div><p id="loadmsg">Wczytywanie</p></section>
+
+<section id="menu">
+  <h1>SNOWRUSH<b>3D</b></h1>
+  <div class="who"><h2 id="cname"></h2><p id="cbio"></p></div>
+  <div class="side">
+    <h3>Trasa</h3><div id="tracks"></div>
+    <h3>Poziom rywali</h3><div id="levels" class="seg"></div>
+    <button id="go">Startuj</button>
+  </div>
+  <div id="chars" role="group" aria-label="Zawodnik"></div>
+  <dl class="keys">
+    <div><dt>A D</dt><dd>skręt / obrót</dd></div><div><dt>W S</dt><dd>zjazd, hamulec / salta</dd></div><div><dt>Spacja</dt><dd>przytrzymaj i puść: skok</dd></div>
+    <div><dt>J</dt><dd>cios / chwyt Indy</dd></div><div><dt>K</dt><dd>zamach deską / Method</dd></div><div><dt>L</dt><dd>broń ze skrzynki</dd></div><div><dt>Shift</dt><dd>dopalacz</dd></div><div><dt>Esc M</dt><dd>pauza, dźwięk</dd></div>
+  </dl>
+</section>
+
+<section id="hud">
+  <div id="place"><b>1</b><span>/6</span></div>
+  <ol id="board"></ol>
+  <div id="clock">0:00.0</div>
+  <div id="prog"></div>
+  <div id="trick"><strong></strong><span></span></div>
+  <div id="feed"></div>
+  <div id="count"></div>
+  <div id="warn">Rakieta!</div>
+  <div class="bl"><div id="item"><kbd>L</kbd><span></span></div><label>Równowaga</label><div class="meter hp"><i id="hp"></i></div><label>Dopalacz</label><div class="meter bo"><i id="bo"></i></div></div>
+  <div class="br"><div id="speed">0</div><small>km/h</small><div id="score">0</div></div>
+</section>
+
+<section id="pause"><h2>Pauza</h2><button id="resume">Wróć do wyścigu</button><button id="restart">Od nowa</button><button id="quit">Menu</button></section>
+<section id="result"><h2 id="rtitle"></h2><p id="rsub"></p><table><thead><tr><th></th><th>Zawodnik</th><th>Czas</th><th>Triki</th><th>Nokauty</th></tr></thead><tbody id="rows"></tbody></table><div><button id="again">Jeszcze raz</button><button id="tomenu">Menu</button></div></section>
+<script type="module" src="src/main.js"></script>
+</body>
+</html>

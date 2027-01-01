@@ -1,0 +1,4 @@
+* text=auto
+*.hdr binary
+*.vrm binary
+*.glb binary

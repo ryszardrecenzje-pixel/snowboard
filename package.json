@@ -1,0 +1,9 @@
+{
+  "name": "snowrush3d",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "npx --yes http-server . -a 127.0.0.1 -p 5174 -c-1 -o",
+    "test": "node --test"
+  }
+}

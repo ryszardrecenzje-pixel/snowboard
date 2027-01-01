@@ -1,0 +1,63 @@
+# SnowRush 3D
+
+Wyścig snowboardowy 3D w przeglądarce: kaskaderskie triki, walka na stoku, postacie anime i realistyczne góry, a na trzeciej trasie neonowa przyszłość.
+
+![Neo-Lodowiec 2099](docs/neon.jpg)
+![Alpejski Grzbiet](docs/alps.jpg)
+![Kanion Zachodu](docs/sunset.jpg)
+
+## Uruchomienie
+
+```
+npm start
+```
+
+Potrzebny jest Node.js. Gra otworzy się pod `http://127.0.0.1:5174`. Nie ma kroku budowania. Plik `index.html` otwarty bezpośrednio z dysku nie zadziała, bo przeglądarka blokuje wtedy moduły.
+
+Adres z `?demo` na końcu włącza autopilota.
+
+## Sterowanie
+
+| Klawisz | Na śniegu | W powietrzu |
+| --- | --- | --- |
+| A / D lub strzałki | skręt | obrót |
+| W / S | zjazd w przysiadzie / hamulec | salto w przód / w tył |
+| Spacja | przytrzymaj i puść: skok | |
+| J | cios | chwyt Indy (cios, gdy rywal jest tuż obok) |
+| K | zamach deską | chwyt Method (zamach, gdy rywal jest tuż obok) |
+| L | broń ze skrzynki | broń ze skrzynki |
+| Shift | dopalacz | dopalacz |
+| Esc / M | pauza / dźwięk | |
+
+Działa też pad: A skok, X cios, Y zamach, B broń, RT dopalacz.
+
+## Zasady
+
+- Triki, pierścienie, poręcze i nokauty ładują dopalacz. Seria trików podnosi mnożnik.
+- Lądowanie w połowie salta kończy się upadkiem. Obrót o 180° jest w porządku.
+- Gdy Równowaga spadnie do zera, zawodnik się przewraca. Po chwili spokoju pasek się odnawia.
+- Skrzynki dają rakietę, falę EMP, tarczę albo minę.
+
+## Kod
+
+| Plik | Rola |
+| --- | --- |
+| `src/track.js` | trasy i pole wysokości |
+| `src/sim.js` | fizyka, triki, walka, AI (bez grafiki) |
+| `src/world.js` | teren, las, niebo, neony |
+| `src/riders.js`, `src/outfit.js` | postacie, pozy, stroje |
+| `src/fx.js` | cząsteczki, ślady, dźwięk |
+| `src/main.js` | pętla gry, kamera, HUD, menu |
+
+`npm test` sprawdza logikę i rozgrywa pełny wyścig AI na każdej trasie. `tools/fetch-assets.mjs` pobiera i kompresuje zasoby od nowa.
+
+## Zasoby i licencje
+
+| Zasób | Źródło | Licencja |
+| --- | --- | --- |
+| Niebo HDR, śnieg, skały, igły i kora jodły | [Poly Haven](https://polyhaven.com) | CC0 |
+| Postacie: Vita, Vivi, Victoria Rubin, Sendagaya Shino, Sendagaya Shibu, Darkness Shibu, Sakurada Fumiriya, HairSample Male | VRoid (pixiv), kopia z [madjin/vrm-samples](https://github.com/madjin/vrm-samples) | CC0 |
+| three.js, three-vrm | `vendor/` | MIT |
+| Barlow Condensed | `vendor/fonts/` | OFL 1.1 |
+
+Muzyka i dźwięki są generowane w kodzie.
