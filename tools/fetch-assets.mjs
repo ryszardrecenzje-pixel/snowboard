@@ -9,7 +9,7 @@ import { MeshoptSimplifier } from 'meshoptimizer';
 const OUT = path.resolve(import.meta.dirname, '../assets');
 const PH = 'https://api.polyhaven.com/files/';
 const VRM = 'https://raw.githubusercontent.com/madjin/vrm-samples/master/vroid/beta/';
-const HDRIS = { day: 'kloofendal_48d_partly_cloudy_puresky', sunset: 'industrial_sunset_02_puresky', night: 'kloppenheim_02_puresky' };
+const HDRIS = { day: 'kloofendal_48d_partly_cloudy_puresky', sunset: 'industrial_sunset_02_puresky', night: 'kloppenheim_02_puresky', dusk: 'qwantani_dusk_2_puresky', storm: 'snow_field_2_puresky' };
 const TEXTURES = { snow: 'snow_02', rock: 'rock_face_03' };
 const MODELS = ['namaqualand_boulder_02', 'namaqualand_boulder_04', 'rock_07', 'rock_face_02'];
 const AVATARS = ['Vita', 'Vivi', 'Victoria_Rubin', 'Sendagaya_Shino', 'Sendagaya_Shibu', 'Darkness_Shibu', 'Sakurada_Fumiriya', 'HairSample_Male'];

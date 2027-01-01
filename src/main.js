@@ -58,7 +58,7 @@ function readInput(r) {
 }
 
 // ——— Wczytywanie i menu ———
-async function setWorld(id) { if (worldId === id) return; world?.dispose(); const t = makeTrack(TRACKS.find((d) => d.id === id)); world = await buildWorld(scene, renderer, t); world.track = t; worldId = id; white.set(world.sky.puff); }
+async function setWorld(id) { if (worldId === id) return; world?.dispose(); const t = makeTrack(TRACKS.find((d) => d.id === id)); world = await buildWorld(scene, renderer, t); world.track = t; worldId = id; white.set(world.sky.puff); flakes.set(world.sky.flakes); }
 async function showChar() {
   const c = CHARS.find((q) => q.id === pick.char); $('#cname').textContent = c.name; $('#cbio').textContent = c.bio; document.documentElement.style.setProperty('--a', c.c1);
   const a = await avatar(c); if (race || pick.char !== c.id) return;
@@ -83,7 +83,7 @@ async function startRace() {
   race = makeRace({ def: world.track.def, chars, level: pick.level, humanIndex: 2, seed: (Math.random() * 1e9) | 0 }); me = race.riders[2]; me.auto = url.has('demo');
   // Fizyka używa tej samej trasy co obraz.
   for (const c of world.track.crates) c.t = 0; for (const r of world.track.rings) delete r.by; race.track = world.track;
-  cast = avs; cast.forEach((a, i) => { scene.add(a.root); a.ribbons = [new Ribbon(scene, 260, 0.17, ribbonMat(world.track.def.sky === 'night' ? 0x1a2c4a : 0x7f9dbd, false)), new Ribbon(scene, 46, 0.2, ribbonMat(a.c.c1, true))]; a.up.set(0, 1, 0); a.vrm.springBoneManager?.reset(); a.last = null; a.r = race.riders[i]; });
+  cast = avs; cast.forEach((a, i) => { scene.add(a.root); a.ribbons = [new Ribbon(scene, 260, 0.17, ribbonMat(world.sky.track || (world.track.def.sky === 'night' ? 0x1a2c4a : 0x7f9dbd), false)), new Ribbon(scene, 46, 0.2, ribbonMat(a.c.c1, true))]; a.up.set(0, 1, 0); a.vrm.springBoneManager?.reset(); a.last = null; a.r = race.riders[i]; });
   $('#board').replaceChildren(...race.riders.map((r) => { const l = document.createElement('li'); l.style.setProperty('--c', r.char.c1); if (r === me) l.className = 'me'; l.textContent = r.char.name; r.li = l; return l; }));
   $('#prog').replaceChildren(...race.riders.map((r) => { const l = document.createElement('i'); l.style.setProperty('--c', r.char.c1); if (r === me) l.className = 'me'; r.dot = l; return l; }));
   $('#feed').replaceChildren(); endT = 0; acc = 0; paused = false; camDir = 0; camPos.set(me.x, me.y + 3, -me.s + 9);
@@ -113,11 +113,14 @@ function onEvent(e) {
   if (e.type === 'item' && e.kind === 'emp') { wave(x, y + 0.6, z, r.char.c1, 17); wave(x, y + 1, z, r.char.c2, 13); }
   if (e.type === 'pickup') spark.burst(x, y + 1, z, 24, 6, cols[r.char.id], 0.5, 0.12);
   if (e.type === 'pad' || e.type === 'ring') spark.burst(x, y + 0.6, z, 34, 8, cols[r.char.id], 0.6, 0.12);
+  if (e.type === 'burn') { spark.burst(x, y + 0.3, z, 40, 6, fire, 0.7, 0.2); if (r === me) { hurt = 0.8; shake = 0.2; } }
+  if (e.type === 'buried') { snow.burst(x, y + 1, z, 220, 16, white, 2, 1.1, 0.6); feed(`Lawina porywa: ${r.char.name}`); }
   if (e.type === 'bump' && r === me) shake = 0.25;
   if (e.type === 'trick' && r === me) { $('#trick strong').textContent = e.name; $('#trick span').textContent = `+${e.pts}${r.combo > 1.5 ? `  seria ×${(r.combo - 0.5).toFixed(1)}` : ''}`; replay($('#trick')); }
   if (e.type === 'finish' && r === me) { const k = 'srBest_' + world.track.def.id, b = +localStorage[k]; race.best = !b || r.time < b; if (race.best && !r.auto) localStorage[k] = r.time; }
 }
 
+const avaNear = () => (race?.ava && !me.done ? clamp(1 - (me.s - race.ava.s) / 90, 0, 1) : 0);
 function drawFx(dt) {
   for (const a of cast) {
     const r = a.r, v = Math.hypot(r.vx, r.vs), n = a.up, far = Math.abs(r.s - me.s) > 110, side = new V(Math.cos(r.a), 0, Math.sin(r.a)), on = r.state === 'ride' || (r.state === 'crash' && r.y - world.track.ground(r.x, r.s) < 0.25);
@@ -136,6 +139,14 @@ function drawFx(dt) {
     if (r.shield > 0 && !a.bubble) { a.bubble = new THREE.Mesh(new THREE.IcosahedronGeometry(1.15, 3).translate(0, 0.85, 0), new THREE.ShaderMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, uniforms: { c: { value: cols[r.char.id] }, uTime: time }, vertexShader: 'varying vec3 n, e, p; void main(){ p = position; vec4 q = modelViewMatrix * vec4(position, 1.); n = normalMatrix * normal; e = -q.xyz; gl_Position = projectionMatrix * q; }', fragmentShader: 'uniform vec3 c; uniform float uTime; varying vec3 n, e, p; void main(){ float f = pow(1. - abs(dot(normalize(n), normalize(e))), 2.5); float s = smoothstep(.9, 1., sin(p.y * 14. - uTime * 6.)); gl_FragColor = vec4(c * (f * 1.2 + s * .12), 1.); }' })); a.root.add(a.bubble); }
     if (a.bubble) a.bubble.visible = r.shield > 0;
   }
+  if (race.ava && race.count <= 0 && me.s - race.ava.s < 130) {
+    // Kłęby śniegu na czole lawiny; im bliżej, tym mocniej trzęsie.
+    const T = world.track, near = avaNear();
+    for (let i = 0; i < 9; i++) { const s = race.ava.s - Math.random() * 14, x = T.cx(s) + (Math.random() - 0.5) * (T.width(s) + 12) * 2; snow.add(x, T.terrain(x, s) + Math.random() * 5, -s, (Math.random() - 0.5) * 9, 3 + Math.random() * 9, -30 - Math.random() * 16, white, 1.1 + Math.random(), 1.3 + Math.random() * 1.6); }
+    // Gdy lawina jest tuż za plecami, jej pył wyprzedza gracza po bokach.
+    if (near > 0.45) for (let i = 0; i < near * 7; i++) { const k = Math.random() < 0.5 ? -1 : 1, s = me.s - 6 + Math.random() * 16, x = me.x + k * (3.5 + Math.random() * 11 + (1 - near) * 6); snow.add(x, T.terrain(x, s) + Math.random() * 2.5, -s, me.vx - k * 3, 2 + Math.random() * 5, -me.vs * 1.35, white, 0.8 + Math.random() * 0.7, 0.7 + Math.random() * 1.1); }
+    shake = Math.max(shake, near * 0.22);
+  }
   while (shotMeshes.length < race.shots.length) { const m = new THREE.Mesh(new THREE.SphereGeometry(0.28, 14, 10), new THREE.MeshBasicMaterial()); scene.add(m); shotMeshes.push(m); }
   shotMeshes.forEach((m, i) => { const s = race.shots[i]; m.visible = !!s; if (!s) return; m.position.set(s.x, s.y + (s.kind === 'mine' ? 0.25 : 0), -s.s); m.material.color.set(s.kind === 'mine' ? 0xff2a1a : 0xffb347).multiplyScalar(s.kind === 'mine' ? 1.5 + Math.sin(time.value * 14) : 3); if (s.kind === 'rocket') for (let j = 0; j < 3; j++) spark.add(s.x, s.y, -s.s, (Math.random() - 0.5) * 3, Math.random() * 2, (Math.random() - 0.5) * 3, fire, 0.5, 0.26); });
   for (let i = waves.length - 1; i >= 0; i--) { const w = waves[i]; w.t += dt * 2.4; w.m.scale.setScalar(0.2 + w.size * (1 - (1 - w.t) ** 3)); w.m.material.opacity = 1 - w.t; if (w.t >= 1) { scene.remove(w.m); w.m.geometry.dispose(); waves.splice(i, 1); } }
@@ -148,6 +159,7 @@ function camera(dt) {
   const gy = T.terrain(want.x, -want.z); want.y = Math.max(r.y + (orbit ? 1.6 : 2.05 + (air ? 0.5 : 0)) + Math.max(0, gy - r.y) * 0.25, gy + 1.15);
   const k = 1 - Math.exp(-dt * 16), ky = 1 - Math.exp(-dt * 8), rel = v * dt; camPos.x += r.vx * dt; camPos.z -= r.vs * dt; camPos.y += (r.state === 'ride' ? r.vy : r.vy) * dt;
   camPos.x += (want.x - camPos.x) * k; camPos.z += (want.z - camPos.z) * k; camPos.y += (want.y - camPos.y) * ky; camPos.y = Math.max(camPos.y, T.terrain(camPos.x, -camPos.z) + 0.8);
+  const roof = T.roof(camPos.x, -camPos.z); if (roof < Infinity) camPos.y = Math.min(camPos.y, Math.max(roof - 2.2, T.terrain(camPos.x, -camPos.z) + 0.8));
   cam.position.copy(camPos); const tgt = p.clone().add(new V(Math.sin(a) * 5 * (orbit ? 0 : 1), (orbit ? 1 : 0.55), -Math.cos(a) * 5 * (orbit ? 0 : 1))); cam.lookAt(tgt);
   cam.rotateZ(-r.lean * 0.045 * (air ? 0.3 : 1)); shake *= Math.exp(-dt * 6); const q = time.value * 50; cam.position.x += Math.sin(q * 1.3) * shake * 0.25; cam.position.y += Math.sin(q * 1.9) * shake * 0.25;
   const fov = 60 + clamp(v - 18, 0, 34) * 0.75 + (r.boosting ? 6 : 0); cam.fov += (fov - cam.fov) * Math.min(1, dt * 4); cam.updateProjectionMatrix();
@@ -160,7 +172,8 @@ function hud(dt) {
   $('#hp').style.transform = `scaleX(${me.hp / 100})`; $('#hp').parentNode.classList.toggle('low', me.hp < 35); $('#bo').style.transform = `scaleX(${me.boost / 100})`;
   if ((hudT -= dt) > 0) return; hudT = 0.12;
   $('#place b').textContent = me.place; $('#score').textContent = `${me.score} pkt`; $('#item').classList.toggle('on', !!me.item); if (me.item) $('#item span').textContent = ITEM[me.item];
-  $('#warn').classList.toggle('on', race.shots.some((s) => s.kind === 'rocket' && s.by !== me && s.s < me.s && me.s - s.s < 60));
+  const rocket = race.shots.some((s) => s.kind === 'rocket' && s.by !== me && s.s < me.s && me.s - s.s < 60), ava = avaNear() > 0.15;
+  $('#warn').textContent = rocket ? 'Rakieta!' : `Lawina! ${race.ava ? Math.max(0, me.s - race.ava.s).toFixed(0) : ''} m`; $('#warn').classList.toggle('on', rocket || ava);
   for (const r of race.riders) { r.dot.style.left = clamp(r.s / world.track.L, 0, 1) * 100 + '%'; const d = r.s - me.s, t = r === me ? `${r.place}. ${r.char.name}` : `${r.place}. ${r.char.name}  ${r.done ? fmt(r.time) : (d > 0 ? '+' : '−') + Math.abs(d).toFixed(0) + ' m'}`; if (r.li.textContent !== t) r.li.textContent = t; }
   const o = [...race.riders].sort((a, b) => a.place - b.place); if (o.some((r, i) => $('#board').children[i] !== r.li)) $('#board').append(...o.map((r) => r.li));
 }
@@ -172,13 +185,18 @@ function finish() {
 }
 
 // ——— Pętla ———
-let last = performance.now(), slowF = 0, fastF = 0; const stat = (window.__sr = { fps: 0 });
+let last = performance.now(), slowF = 0, fastF = 0, fastF0 = 0, maxScale = scale; const stat = (window.__sr = { fps: 0 });
 function frame(now) {
   requestAnimationFrame(frame); const real = (now - last) / 1000, dt = Math.min(real, 0.05); last = now; if (!world) return;
   if (document.body.className === 'loading') return;
   if (!paused) time.value += dt; stat.fps += (1 / Math.max(real, 0.001) - stat.fps) * 0.05;
   // Rozdzielczość dopasowuje się do wydajności komputera.
-  if (real < 0.2) { slowF = real > 0.0215 ? slowF + 1 : Math.max(0, slowF - 1); fastF = real < 0.0175 ? fastF + 1 : 0; if (slowF > 45 && scale > 0.6) { scale = Math.max(0.6, scale * 0.85); slowF = fastF = 0; resize(); stat.capped = true; } }
+  // Liczymy dopiero od 2. sekundy jazdy, bo na starcie przycina kompilacja shaderów.
+  if (race && !paused && race.time > 2 && real < 0.2) {
+    slowF = real > 0.0215 ? slowF + 1 : Math.max(0, slowF - 1); fastF = real < 0.0215 ? fastF + 1 : Math.max(0, fastF - 20);
+    if (slowF > 45 && scale > 0.6) { maxScale = fastF0 && now - fastF0 < 15000 ? scale * 0.85 : maxScale; scale = Math.max(0.6, scale * 0.85); slowF = fastF = 0; resize(); }
+    else if (fastF > 500 && scale < maxScale) { scale = Math.min(maxScale, scale / 0.85); slowF = fastF = 0; fastF0 = now; resize(); }
+  }
   if (race && ready) {
     if (!paused) {
       slow = Math.max(0, slow - dt); acc += dt * (slow > 0 ? 0.15 : 1); if (!me.auto) readInput(me);
@@ -186,7 +204,7 @@ function frame(now) {
       // Kamera i postacie rysują stan wyprzedzony o resztę kroku, dzięki czemu ruch jest płynny.
       const save = race.ended ? [] : race.riders.map((r) => [r.x, r.y, r.s]); if (!race.ended && race.count <= 0) for (const r of race.riders) { r.x += r.vx * acc; r.y += r.vy * acc; r.s += r.vs * acc; }
       for (const a of cast) { const d = a.r.s - me.s; a.root.visible = d > -14 && d < 260; if (a.root.visible) a.update(a.r, normal(a.r), dt); }
-      camera(dt); drawFx(dt); race.riders.forEach((r, i) => save[i] && ([r.x, r.y, r.s] = save[i])); hud(dt); sound.drive(race.ended ? null : me); hurt *= Math.exp(-dt * 3); lens.uniforms.hurt.value = Math.max(hurt, me.hp < 35 && !me.done ? 0.2 : 0);
+      camera(dt); drawFx(dt); race.riders.forEach((r, i) => save[i] && ([r.x, r.y, r.s] = save[i])); hud(dt); sound.drive(race.ended ? null : me, race.ended ? 0 : avaNear()); hurt *= Math.exp(-dt * 3); lens.uniforms.hurt.value = Math.max(hurt, me.hp < 35 && !me.done ? 0.2 : 0);
       if (me.done && !race.ended && (endT += dt) > 3.4) finish();
     }
     world.update(cam, new V(me.x, me.y, -me.s), race.time);

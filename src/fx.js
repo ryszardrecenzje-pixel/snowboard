@@ -44,14 +44,14 @@ export const ribbonMat = (color, additive) => new THREE.ShaderMaterial({
   fragmentShader: `uniform vec3 c; varying float a, d; void main(){ float e = 1. - abs(d); gl_FragColor = vec4(c${additive ? ' * 1.6' : ''}, a * ${additive ? 'e * e' : '(.5 + .5 * smoothstep(.45, .95, abs(d))) * smoothstep(0., .12, e)'}); }`,
 });
 
-export function snowfall(scene, n = 2600) {
+export function snowfall(scene, n = 9000) {
   const p = new Float32Array(n * 3).map(() => Math.random()), g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(p, 3));
   const m = new THREE.ShaderMaterial({
-    transparent: true, depthWrite: false, uniforms: { uTime: time, uC: { value: new THREE.Vector3() }, uH: { value: 900 }, uA: { value: 0.7 } },
-    vertexShader: 'uniform float uTime, uH; uniform vec3 uC; varying float a; void main(){ vec3 B = vec3(46., 26., 46.); vec3 q = position * B + vec3(sin(uTime * .7 + position.y * 40.) * .8, -uTime * 2.6, uTime * .9); q = mod(q - uC, B) - B * .5 + uC; vec4 v = viewMatrix * vec4(q, 1.); gl_Position = projectionMatrix * v; float d = -v.z; gl_PointSize = clamp(.045 * uH / d, 1., 14.); a = smoothstep(23., 12., d) * smoothstep(.6, 2.5, d); }',
-    fragmentShader: 'uniform float uA; varying float a; void main(){ float r = length(gl_PointCoord - .5); gl_FragColor = vec4(vec3(.95, .98, 1.), a * uA * smoothstep(.5, .1, r)); }',
+    transparent: true, depthWrite: false, uniforms: { uTime: time, uC: { value: new THREE.Vector3() }, uH: { value: 900 }, uA: { value: 0.7 }, uV: { value: new THREE.Vector3(0, -2.6, 0.9) }, uK: { value: new THREE.Vector3(0.95, 0.98, 1) } },
+    vertexShader: 'uniform float uTime, uH; uniform vec3 uC, uV; varying float a; void main(){ vec3 B = vec3(46., 26., 46.); vec3 q = position * B + vec3(sin(uTime * .7 + position.y * 40.) * .8, 0., 0.) + uV * uTime; q = mod(q - uC, B) - B * .5 + uC; vec4 v = viewMatrix * vec4(q, 1.); gl_Position = projectionMatrix * v; float d = -v.z; gl_PointSize = clamp(.045 * uH / d, 1., 14.); a = smoothstep(23., 12., d) * smoothstep(.6, 2.5, d); }',
+    fragmentShader: 'uniform float uA; uniform vec3 uK; varying float a; void main(){ float r = length(gl_PointCoord - .5); gl_FragColor = vec4(uK, a * uA * smoothstep(.5, .1, r)); }',
   });
-  const o = new THREE.Points(g, m); o.frustumCulled = false; o.renderOrder = 6; scene.add(o); return m;
+  const o = new THREE.Points(g, m); o.frustumCulled = false; o.renderOrder = 6; scene.add(o); m.set = (f = { v: [0, -2.6, 0.9], c: [0.95, 0.98, 1], a: 0.7, n: 2600 }) => { m.uniforms.uV.value.set(...f.v); m.uniforms.uK.value.set(...f.c); m.uniforms.uA.value = f.a; g.setDrawRange(0, f.n); }; return m;
 }
 
 export class Sound {
@@ -61,7 +61,7 @@ export class Sound {
     const c = (this.c = new AudioContext()); this.out = c.createGain(); this.out.gain.value = this.on ? 0.6 : 0; const comp = c.createDynamicsCompressor(); this.out.connect(comp).connect(c.destination);
     const b = (this.noise = c.createBuffer(1, c.sampleRate * 2, c.sampleRate)), d = b.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
     const loop = (type, f, q) => { const s = c.createBufferSource(), l = c.createBiquadFilter(), g = c.createGain(); s.buffer = b; s.loop = true; l.type = type; l.frequency.value = f; l.Q.value = q; g.gain.value = 0; s.connect(l).connect(g).connect(this.out); s.start(); return { l, g }; };
-    this.wind = loop('bandpass', 400, 0.6); this.carve = loop('highpass', 2500, 0.4); this.jet = loop('lowpass', 260, 2); this.grind = loop('bandpass', 3100, 9);
+    this.wind = loop('bandpass', 400, 0.6); this.carve = loop('highpass', 2500, 0.4); this.jet = loop('lowpass', 260, 2); this.grind = loop('bandpass', 3100, 9); this.rumble = loop('lowpass', 90, 1);
     this.music = c.createGain(); this.music.gain.value = 0.34; this.music.connect(this.out); this.beat = 0; this.next = c.currentTime + 0.1; setInterval(() => this.seq(), 60);
   }
   toggle() { this.on = !this.on; localStorage.srMute = this.on ? '0' : '1'; if (this.out) this.out.gain.value = this.on ? 0.6 : 0; return this.on; }
@@ -78,12 +78,12 @@ export class Sound {
       if (b % 128 >= 32 && i % 2 === 0) this.tone(r * 8 * 2 ** (lead[(b >> 1) % 8] / 12), r * 8 * 2 ** (lead[(b >> 1) % 8] / 12), 0.17, 0.07, 'square', at, m);
     }
   }
-  drive(r) { if (!this.c) return; const t = this.c.currentTime, v = r ? Math.hypot(r.vx, r.vs) : 0, g = (n, x) => n.g.gain.setTargetAtTime(x, t, 0.08); this.wind.l.frequency.setTargetAtTime(250 + v * 24, t, 0.1); g(this.wind, Math.min(0.4, v * 0.008)); g(this.carve, r?.state === 'ride' ? Math.min(0.16, 0.012 + (r.slip || 0) * 0.012 + Math.abs(r.lean) * 0.05) * Math.min(1, v / 15) : 0); g(this.jet, r?.boosting ? 0.9 : 0); g(this.grind, r?.state === 'rail' ? 0.5 : 0); }
+  drive(r, roar = 0) { if (!this.c) return; const t = this.c.currentTime, v = r ? Math.hypot(r.vx, r.vs) : 0, g = (n, x) => n.g.gain.setTargetAtTime(x, t, 0.08); this.wind.l.frequency.setTargetAtTime(250 + v * 24, t, 0.1); g(this.wind, Math.min(0.4, v * 0.008)); g(this.carve, r?.state === 'ride' ? Math.min(0.16, 0.012 + (r.slip || 0) * 0.012 + Math.abs(r.lean) * 0.05) * Math.min(1, v / 15) : 0); g(this.jet, r?.boosting ? 0.9 : 0); g(this.rumble, roar * 1.6); g(this.grind, r?.state === 'rail' ? 0.5 : 0); }
   play(e, mine) {
     const k = mine ? 1 : 0.35;
     ({ count: () => this.tone(e.n ? 440 : 880, e.n ? 440 : 880, e.n ? 0.15 : 0.5, 0.35, 'square'), jump: () => this.hiss(900, 0.22, 0.3 * k), land: () => { this.hiss(420, 0.25, 0.6 * k, 'lowpass'); this.tone(90, 45, 0.15, 0.5 * k); }, swing: () => this.hiss(1500, 0.14, 0.3 * k),
       hit: () => { this.hiss(1100, 0.12, 0.8 * k); this.tone(170, 50, 0.16, 0.8 * k, 'triangle'); }, crash: () => { this.hiss(500, 0.6, 0.9 * k, 'lowpass'); this.tone(120, 35, 0.4, 0.8 * k, 'triangle'); }, boom: () => { this.hiss(300, 0.7, 1 * k, 'lowpass'); this.tone(90, 25, 0.5, 0.9 * k); },
-      pad: () => this.tone(220, 900, 0.3, 0.2 * k, 'sawtooth'), ring: () => [660, 990, 1320].forEach((f, i) => this.tone(f, f, 0.2, 0.2 * k, 'sine', i * 0.06)), pickup: () => [520, 780].forEach((f, i) => this.tone(f, f, 0.12, 0.22 * k, 'triangle', i * 0.07)), item: () => this.tone(900, 160, 0.4, 0.25 * k, 'sawtooth'), block: () => this.tone(1400, 700, 0.25, 0.3 * k, 'sine'),
+      burn: () => this.hiss(2600, 0.3, 0.5 * k, 'highpass'), pad: () => this.tone(220, 900, 0.3, 0.2 * k, 'sawtooth'), ring: () => [660, 990, 1320].forEach((f, i) => this.tone(f, f, 0.2, 0.2 * k, 'sine', i * 0.06)), pickup: () => [520, 780].forEach((f, i) => this.tone(f, f, 0.12, 0.22 * k, 'triangle', i * 0.07)), item: () => this.tone(900, 160, 0.4, 0.25 * k, 'sawtooth'), block: () => this.tone(1400, 700, 0.25, 0.3 * k, 'sine'),
       trick: () => mine && [523, 659, 784].forEach((f, i) => this.tone(f, f, 0.16, 0.12, 'triangle', i * 0.05)), finish: () => mine && [523, 659, 784, 1046].forEach((f, i) => this.tone(f, f, 0.4, 0.25, 'triangle', i * 0.12)) })[e.type]?.();
   }
 }

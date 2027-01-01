@@ -39,6 +39,21 @@ export const TRACKS = [
     length: 2900, slope: 0.32, width: 14, bends: [[40, 600, 1], [14, 250, 0.2]], rolls: [[4.2, 220, 2]],
     pipes: [[520, 900], [1500, 1750], [2250, 2500]], ramps: 14, rails: 7, rocks: 9, trees: 0.35, neon: 1,
   },
+  {
+    id: 'volcano', name: 'Gniew Wulkanu', desc: 'Rzeki lawy przy trasie. Wyjedziesz za linię, płoniesz.', sky: 'volcano', seed: 71,
+    length: 2700, slope: 0.32, width: 14.5, bends: [[36, 590, 2], [12, 260, 0.7]], rolls: [[4, 200, 0.3]],
+    pipes: [[1300, 1560]], ramps: 14, rails: 5, rocks: 16, trees: 0, neon: 0.85, lava: true,
+  },
+  {
+    id: 'caves', name: 'Kryształowe Jaskinie', desc: 'Lodowe tunele i świecące kryształy.', sky: 'dusk', seed: 88,
+    length: 2800, slope: 0.29, width: 14, bends: [[34, 570, 0.9], [12, 250, 3]], rolls: [[3.4, 230, 1.6]],
+    pipes: [[1180, 1420]], ramps: 13, rails: 7, rocks: 9, trees: 0.4, neon: 0.6, caves: [[380, 760], [1560, 1900], [2240, 2540]],
+  },
+  {
+    id: 'storm', name: 'Przełęcz Zamieci', desc: 'Boczny wiatr, słaba widoczność i lawina za plecami.', sky: 'storm', seed: 104,
+    length: 2500, slope: 0.34, width: 15, bends: [[34, 640, 1.7], [10, 260, 2.4]], rolls: [[4.4, 205, 0.8]],
+    pipes: [[900, 1160]], ramps: 12, rails: 4, rocks: 12, trees: 0.7, neon: 0.9, wind: 7, avalanche: true,
+  },
 ];
 
 export function makeTrack(def) {
@@ -79,9 +94,18 @@ export function makeTrack(def) {
     return y;
   }
 
+  const inCave = (s) => (def.caves || []).some(([a, b]) => s >= a && s <= b);
+  // Wysokość lodowego stropu; poza tunelem nie ma ograniczenia.
+  const roof = (x, s) => {
+    const c = cx(s), w = width(s) + 7, u = (x - c) / w;
+    if (!inCave(s) || Math.abs(u) >= 1) return Infinity;
+    const l = terrain(c - w, s), r = terrain(c + w, s);
+    return l + ((r - l) * (u + 1)) / 2 - 1 + 17 * Math.sqrt(1 - u * u);
+  };
+
   // Rozmieszczenie skoczni, poręczy, doładowań, skrzynek i skał w stałym rytmie.
   const ramps = [], rails = [], pads = [], crates = [], rocks = [], trees = [], rings = [];
-  const ramp = (s, d, w, len, h, big, flat = false) => { const r = { s, x: cx(s + len) + d, w, len, h, big, flat }; ramps.push(r); return r; };
+  const ramp = (s, d, w, len, h, big, flat = false) => { const r = { s, x: cx(s + len) + d, w, len, h, big, flat, k: dcx(s + len) }; ramps.push(r); return r; };
   const slots = def.ramps + def.rails, gap = (L - 420) / slots;
   const railAt = new Set(Array.from({ length: def.rails }, (_, i) => Math.round(((i + 0.6) * slots) / def.rails)));
   for (let i = 0; i < slots; i++) {
@@ -92,7 +116,7 @@ export function makeTrack(def) {
       // Poręcz podąża za osią trasy, zaczyna się tuż za małym najazdem.
       rails.push({ s0: s + 9.5, s1: s + 9.5 + len, d: ramps.at(-1).x - cx(s + 9.5), h: 1.15 });
     } else {
-      const big = i % 3 === 1;
+      const big = i % 3 === 1 && !inCave(s) && !inCave(s + 110);
       if (big) ramp(s, 0, 13, 19, 4.6, true);
       else ramp(s, (R() < 0.5 ? -1 : 1) * (2.5 + R() * 4), 6.5, 13, 2.7, false);
       if (big || R() < 0.4) {
@@ -116,11 +140,13 @@ export function makeTrack(def) {
   // Skały i drzewa poza trasą.
   for (let i = 0; i < L / 14; i++) {
     const s = R() * (L + 150), side = R() < 0.5 ? -1 : 1, e = 5 + R() * 50;
+    if (inCave(s) && e < 16) continue;
     rocks.push({ s, x: cx(s) + side * (width(s) + e), r: 1.2 + R() * 3.2, kind: (R() * 4) | 0, rot: R() * 6.28 });
   }
   for (let i = 0; i < L * 1.05 * def.trees; i++) {
     const s = -60 + R() * (L + 260), side = R() < 0.5 ? -1 : 1, e = 4.5 + R() ** 1.7 * 95;
     if (noise(s / 60, side * 9 + e / 60, seed + 9) < -0.25 && e > 12) continue;
+    if (inCave(s) && e < 16) continue;
     trees.push({ s, x: cx(s) + side * (width(s) + e), h: 7 + R() * 9, rot: R() * 6.28, kind: (R() * 3) | 0 });
   }
   // Kubełki co 20 m: kolizje sprawdzają tylko najbliższe przeszkody.
@@ -131,14 +157,16 @@ export function makeTrack(def) {
   const near = (s) => { const k = Math.floor(s / 20); return [k - 1, k, k + 1].flatMap((i) => buckets.get(i) || []); };
 
   const rampH = (r, u) => r.h * (r.flat ? smooth(0, 0.9, u) : u ** 1.6);
+  // Skocznia biegnie ukośnie, zgodnie z kierunkiem trasy; r.x to środek progu.
+  const rampX = (r, s) => r.x + r.k * (s - r.s - r.len);
   function rampY(x, s) {
     for (const r of ramps) {
-      if (s < r.s || s > r.s + r.len || Math.abs(x - r.x) > r.w / 2) continue;
+      if (s < r.s || s > r.s + r.len || Math.abs(x - rampX(r, s)) > r.w / 2) continue;
       return rampH(r, (s - r.s) / r.len);
     }
     return 0;
   }
   const ground = (x, s) => terrain(x, s) + rampY(x, s);
   const railPos = (r, s) => { const x = cx(s) + r.d; return { x, y: terrain(x, s) + r.h }; };
-  return { def, L, cx, dcx, width, pipe, terrain, ground, rampY, railPos, ramps, rails, pads, crates, rocks, trees, rings, rampH, near };
+  return { def, L, inCave, roof, cx, dcx, width, pipe, terrain, ground, rampY, railPos, ramps, rails, pads, crates, rocks, trees, rings, rampH, rampX, near };
 }

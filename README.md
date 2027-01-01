@@ -1,10 +1,25 @@
 # SnowRush 3D
 
-Wyścig snowboardowy 3D w przeglądarce: kaskaderskie triki, walka na stoku, postacie anime i realistyczne góry, a na trzeciej trasie neonowa przyszłość.
+Wyścig snowboardowy 3D w przeglądarce: kaskaderskie triki, walka na stoku, postacie anime i realistyczne góry, a do tego neonowa przyszłość, wulkan i lodowe jaskinie.
 
 ![Neo-Lodowiec 2099](docs/neon.jpg)
 ![Alpejski Grzbiet](docs/alps.jpg)
 ![Kanion Zachodu](docs/sunset.jpg)
+
+![Gniew Wulkanu](docs/volcano.jpg)
+![Kryształowe Jaskinie](docs/caves.jpg)
+![Przełęcz Zamieci](docs/storm.jpg)
+
+## Trasy
+
+| Trasa | Co ją wyróżnia |
+| --- | --- |
+| Alpejski Grzbiet | słońce, las, dobra na początek |
+| Kanion Zachodu | strome ściany, wielkie skocznie, dużo skał |
+| Neo-Lodowiec 2099 | noc, zorza, neony, najwięcej poręczy |
+| Gniew Wulkanu | rzeki lawy za linią trasy odbierają Równowagę |
+| Kryształowe Jaskinie | lodowe tunele ograniczają wysokość lotu |
+| Przełęcz Zamieci | wiatr spycha na boki, a lawina porywa maruderów |
 
 ## Uruchomienie
 

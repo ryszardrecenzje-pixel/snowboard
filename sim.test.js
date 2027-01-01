@@ -64,3 +64,25 @@ test('najazd na poręcz kończy się grindem', () => {
     assert.ok(hit, def.id + ' ' + q.s0);
   }
 });
+
+const def = (id) => TRACKS.find((t) => t.id === id);
+
+test('lawa parzy za linią trasy, a na trasie nie', () => {
+  for (const [out, burnt] of [[5, true], [-5, false]]) {
+    const w = race({ def: def('volcano'), chars: ['a'] }), r = w.riders[0], T = w.track;
+    Object.assign(r, { safe: 0, s: 100, x: T.cx(100) + T.width(100) + out }); r.y = T.ground(r.x, r.s);
+    run(w, 0.2); assert.equal(r.hp < 100, burnt);
+  }
+});
+
+test('w jaskini nie da się przelecieć przez strop ani ścianę', () => {
+  const w = race({ def: def('caves'), chars: ['a'] }), r = w.riders[0], T = w.track, s = T.def.caves[0][0] + 20;
+  Object.assign(r, { safe: 9, state: 'air', s, x: T.cx(s), y: T.ground(T.cx(s), s) + 8, vy: 22, vs: 15, vx: 14 });
+  run(w, 2, () => { assert.ok(r.y < T.roof(r.x, r.s) + 0.5); assert.ok(Math.abs(r.x - T.cx(r.s)) < T.width(r.s) + 7); });
+});
+
+test('lawina porywa marudera i cofa się, żeby dało się uciec', () => {
+  const w = race({ def: def('storm'), chars: ['a'] }), r = w.riders[0];
+  Object.assign(r, { safe: 0, s: 300 }); r.x = w.track.cx(300); r.y = w.track.ground(r.x, 300); w.ava.s = 305;
+  step(w); assert.equal(r.state, 'crash'); assert.ok(w.ava.s < r.s - 100);
+});
