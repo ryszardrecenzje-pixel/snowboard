@@ -151,7 +151,7 @@ export function makeTrack(def) {
   }
   // Kubełki co 20 m: kolizje sprawdzają tylko najbliższe przeszkody.
   const buckets = new Map();
-  const put = (o, r) => { const k = Math.floor(o.s / 20); if (!buckets.has(k)) buckets.set(k, []); buckets.get(k).push({ x: o.x, s: o.s, r }); };
+  const put = (o, r) => { const k = Math.floor(o.s / 20); if (!buckets.has(k)) buckets.set(k, []); buckets.get(k).push({ x: o.x, s: o.s, r, h: o.h }); };
   for (const r of rocks) put(r, r.r * 0.85);
   for (const t of trees) put(t, 0.45);
   const near = (s) => { const k = Math.floor(s / 20); return [k - 1, k, k + 1].flatMap((i) => buckets.get(i) || []); };

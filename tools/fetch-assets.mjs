@@ -36,6 +36,15 @@ async function texture([name, id]) {
   await Promise.all([['diff', 'Diffuse'], ['nor', 'nor_gl']].map(async ([s, k]) =>
     save(`tex/${name}_${s}.jpg`, await jpg(await get(j[k]['2k'].jpg.url), 2048))));
 }
+// Grudki śniegu: z tekstury z ziemią bierzemy tylko wypukłości.
+async function lumps() { await save('tex/lumps_nor.jpg', await jpg(await get((await info('snow_03')).nor_gl['1k'].jpg.url), 1024)); }
+// Wysokości tkanin w jednym obrazie: R = nylon, G = dzianina, B = polar.
+async function cloth() {
+  const h = await Promise.all(['terlenka', 'knitted_fleece', 'polar_fleece'].map(async (id) =>
+    sharp(await get((await info(id)).Displacement['1k'].jpg.url)).resize(512, 512).extractChannel(0).normalise().raw().toBuffer()));
+  const px = Buffer.alloc(512 * 512 * 3); for (let i = 0; i < 512 * 512; i++) for (let c = 0; c < 3; c++) px[i * 3 + c] = h[c][i];
+  await save('tex/cloth.jpg', await sharp(px, { raw: { width: 512, height: 512, channels: 3 } }).jpeg({ quality: 90, chromaSubsampling: '4:4:4' }).toBuffer());
+}
 // Skały mają do 98 tys. trójkątów; zostawiamy ok. 2 tys., detal niesie mapa normalnych.
 async function model(id) {
   const g = (await info(id)).gltf['1k'].gltf;
@@ -84,5 +93,5 @@ async function avatar(name) {
 
 await Promise.all([
   ...Object.entries(HDRIS).map(hdri), ...Object.entries(TEXTURES).map(texture),
-  ...MODELS.map(model), fir(), ...AVATARS.map(avatar),
+  ...MODELS.map(model), lumps(), cloth(), fir(), ...AVATARS.map(avatar),
 ]);

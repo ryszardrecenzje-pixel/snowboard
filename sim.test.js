@@ -87,7 +87,7 @@ test('lawina porywa marudera i cofa się, żeby dało się uciec', () => {
   step(w); assert.equal(r.state, 'crash'); assert.ok(w.ava.s < r.s - 100);
 });
 
-const KINDS = ['trip', 'tree', 'punch', 'kick', 'blast', 'emp', 'clash', 'snow', 'lava'];
+const KINDS = ['trip', 'edge', 'nose', 'back', 'head', 'tree', 'rock', 'wall', 'clip', 'jab', 'hook', 'upper', 'board', 'sweep', 'ram', 'blast', 'emp', 'clash', 'snow', 'lava'];
 const fall = (kind, seed = 3, o = {}) => {
   const w = race({ chars: ['a'], seed }), r = w.riders[0], T = w.track, track = [];
   Object.assign(r, { safe: 0, s: 150, x: T.cx(150), vs: 26, ...o }); r.y = T.ground(r.x, r.s) + (o.up || 0);
@@ -121,5 +121,30 @@ test('zderzenie zawodników: szturchnięcie przekazuje pęd, a wjazd z dużą pr
     b.in.tuck = true; Object.assign(a, { x: 0, s: 20, vs: v }); Object.assign(b, { x: 0.1, s: 21.2, vs: 20 }); for (const r of [a, b]) r.y = w.track.ground(r.x, r.s);
     w.riders[1].human = true; run(w, 0.15);
     assert.equal(b.state === 'crash', down, 'v ' + v); assert.ok(a.vs < v - 1); if (!down) assert.ok(b.vs > 20.5);
+  }
+});
+
+// Dwóch zawodników obok siebie; drugi jedzie prosto.
+const duel = (gap = 1.8) => { const w = race({ chars: ['a', 'b'] }), [a, b] = w.riders; b.human = true; for (const [r, x] of [[a, 0], [b, gap]]) { Object.assign(r, { safe: 0, s: 60, x: w.track.cx(60) + x, vs: 22 }); r.y = w.track.ground(r.x, r.s); } return { w, a, b }; };
+
+test('seria J: prosty, sierp, podbródkowy; trzeci cios kończy nokautem', () => {
+  const { w, a, b } = duel(), kinds = []; let n = 0;
+  run(w, 2.2, () => { a.in.punch = n++ % 8 < 3; for (const e of w.events.splice(0)) if (e.type === 'hit') kinds.push(e.kind); });
+  assert.deepEqual(kinds.slice(0, 3), ['jab', 'hook', 'upper']); assert.ok(b.falls > 0); assert.ok(a.kos > 0);
+});
+
+test('klawisze dają różne ataki, a każdy dosięga celu z 2,5 metra', () => {
+  for (const [keys, kind] of [[{ punch: true }, 'jab'], [{ punch: true, tuck: true }, 'ram'], [{ kick: true }, 'board'], [{ kick: true, brake: true }, 'sweep']]) {
+    const { w, a, b } = duel(2.5); Object.assign(a.in, keys); let hit; run(w, 0.8, () => { for (const e of w.events.splice(0)) if (e.type === 'hit') hit ||= e.kind; });
+    assert.equal(hit, kind); assert.ok(b.hp < 100 || b.falls);
+  }
+});
+
+test('drzewo: środkiem to upadek, a zahaczenie barkiem da się ustać', () => {
+  const w0 = race({ chars: ['a'] }), T = w0.track, o = T.trees.flatMap((t) => T.near(t.s).filter((q) => q.s === t.s && q.x === t.x)).find((t) => t.s > 200 && T.near(t.s).filter((q) => Math.hypot(q.x - t.x, q.s - t.s) < 5).length === 1);
+  for (const [k, down] of [[0.05, true], [0.86, false]]) {
+    const w = race({ chars: ['a'] }), r = w.riders[0]; Object.assign(r, { safe: 0, s: o.s - 2, x: o.x + k * (o.r + 0.45), vs: 24, vx: 0, a: 0 }); r.y = T.ground(r.x, r.s);
+    let hit; run(w, 0.25, () => { for (const e of w.events.splice(0)) if (e.type === 'impact') hit ||= e; });
+    assert.ok(hit?.tree, 'uderzenie ' + k); assert.equal(r.state === 'crash', down, 'przesunięcie ' + k);
   }
 });

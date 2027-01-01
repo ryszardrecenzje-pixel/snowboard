@@ -7,14 +7,18 @@ import { noise, rng, smooth, clamp } from './track.js';
 
 const V = THREE.Vector3;
 export const time = { value: 0 };
+// Ostatnio trącone drzewa: [x, z, chwila, siła]. Shader nimi kołysze i zrzuca z nich śnieg.
+const hits = { value: Array.from({ length: 4 }, () => new THREE.Vector4(0, 0, -99, 0)) }; let hitN = 0;
+export const shakeTree = (o, k) => hits.value[hitN++ % 4].set(o.x, -o.s, time.value, k);
 const ROCKS = ['rock_07', 'namaqualand_boulder_02', 'namaqualand_boulder_04', 'rock_face_02'];
+const SHADOW = 3072;
 export const SKIES = {
-  day: { dir: [-0.62, -0.6], minEl: 0.55, sun: 0xfff1dc, power: 1.55, env: 0.42, bg: 0.62, fog: 0.0011, exposure: 1.22, puff: 0xf2f7ff, accent: 0x23c8ff, accent2: 0xff5a2a },
-  sunset: { dir: [0.5, -0.86], minEl: 0.3, sun: 0xff8a45, power: 2.5, env: 0.5, bg: 0.75, fog: 0.0015, exposure: 0.98, haze: 0xe39a78, puff: 0xf0d3c8, tint: [[1.5, 0.8, 0.5], [0.95, 0.72, 1.0]], accent: 0xff7a2e, accent2: 0x35e0ff },
+  day: { dir: [-0.62, -0.6], minEl: 0.55, el: 0.44, sun: 0xffe2b8, power: 3.3, env: 0.5, bg: 0.72, fog: 0.0009, exposure: 1.1, haze: 0x86a9d3, amb: [0.7, 0.9, 1.25], ray: 0.5, puff: 0xf2f7ff, accent: 0x23c8ff, accent2: 0xff5a2a },
+  sunset: { dir: [0.5, -0.86], minEl: 0.3, sun: 0xff9350, power: 3.4, amb: [0.86, 0.84, 1.16], ray: 0.8, env: 0.5, bg: 0.75, fog: 0.0015, exposure: 0.98, haze: 0xe39a78, puff: 0xf0d3c8, tint: [[1.5, 0.8, 0.5], [0.95, 0.72, 1.0]], accent: 0xff7a2e, accent2: 0x35e0ff },
   night: { dir: [-0.5, -0.75], minEl: 0.7, sun: 0x86acff, power: 0.55, env: 0.1, bg: 0.1, fog: 0.0017, exposure: 1.1, haze: 0x101f3d, puff: 0x5a71a8, fill: 0.5, accent: 0x19f0ff, accent2: 0xff2bd6 },
   volcano: { file: 'night', dir: [0.45, -0.8], minEl: 0.6, sun: 0xffc4a4, power: 1.25, env: 0.16, bg: 0.16, fog: 0.0015, track: 0x2b1a1c, exposure: 1.1, haze: 0x43170f, puff: 0x9a6a5c, tint: [[3.2, 0.7, 0.25], [1.1, 0.5, 0.5]], snow: 0x8d858c, fill: 0.45, flakes: { v: [1.5, 3, 1], c: [3, 0.9, 0.2], a: 0.9, n: 1100 }, accent: 0xff5a14, accent2: 0xffc02e },
-  dusk: { dir: [-0.55, -0.8], minEl: 0.5, sun: 0xffb0c8, power: 1.5, env: 0.5, bg: 0.6, fog: 0.0015, exposure: 1.05, haze: 0x8a7fb8, puff: 0xd8d4f5, accent: 0x38d6ff, accent2: 0xb45cff },
-  storm: { dir: [0.5, -0.7], minEl: 0.8, sun: 0xdfe8f5, power: 0.5, env: 0.6, bg: 0.62, fog: 0.0088, veil: 0.8, exposure: 1.05, haze: 0xaebccd, puff: 0xe4ecf6, flakes: { v: [-17, -6, 3], c: [0.97, 0.99, 1.05], a: 0.95, n: 3500 }, accent: 0xff3b1f, accent2: 0xffb300 },
+  dusk: { dir: [-0.55, -0.8], minEl: 0.5, el: 0.42, sun: 0xffb9b0, power: 2.1, amb: [0.85, 0.88, 1.15], ray: 0.45, env: 0.5, bg: 0.6, fog: 0.0015, exposure: 1.05, haze: 0x8a7fb8, puff: 0xd8d4f5, accent: 0x38d6ff, accent2: 0xb45cff },
+  storm: { dir: [0.5, -0.7], minEl: 0.8, sun: 0xe9eef8, power: 0.75, amb: [0.9, 0.97, 1.08], env: 0.6, bg: 0.62, fog: 0.0088, veil: 0.8, exposure: 1.05, haze: 0xaebccd, puff: 0xe4ecf6, flakes: { v: [-17, -6, 3], c: [0.97, 0.99, 1.05], a: 0.95, n: 3500 }, accent: 0xff3b1f, accent2: 0xffb300 },
 };
 
 const texLoader = new THREE.TextureLoader(), gltf = new GLTFLoader(), hdrs = {};
@@ -31,8 +35,8 @@ export const canvasTex = (w, h, draw) => {
 };
 
 async function loadCommon() {
-  const [snow, snowN, rock, rockN, twig, bark, ...rocks] = await Promise.all([
-    tex('assets/tex/snow_diff.jpg', true), tex('assets/tex/snow_nor.jpg'), tex('assets/tex/rock_diff.jpg', true), tex('assets/tex/rock_nor.jpg'),
+  const [snow, snowN, lumps, rock, rockN, twig, bark, ...rocks] = await Promise.all([
+    tex('assets/tex/snow_diff.jpg', true), tex('assets/tex/snow_nor.jpg'), tex('assets/tex/lumps_nor.jpg'), tex('assets/tex/rock_diff.jpg', true), tex('assets/tex/rock_nor.jpg'),
     texLoader.loadAsync('assets/fir/twig.webp'), tex('assets/fir/bark.jpg', true), ...ROCKS.map((r) => gltf.loadAsync(`assets/models/${r}.glb`)),
   ]);
   // Cała gałąź złożona z wielu kopii zdjęcia jednej gałązki.
@@ -46,7 +50,7 @@ async function loadCommon() {
     }
   });
   branch.generateMipmaps = true;
-  return { snow, snowN, rock, rockN, branch, bark, trees: [treeGeo(3, 15, 7), treeGeo(8, 9, 5)], rocks: rocks.map((g) => rockGeo(g)) };
+  return { snow, snowN, lumps, rock, rockN, branch, bark, trees: [treeGeo(3, 17, 7), treeGeo(8, 10, 5)], rocks: rocks.map((g) => rockGeo(g)) };
 }
 
 function rockGeo(g) {
@@ -86,12 +90,12 @@ function snowCap(mat, at) {
 function treeGeo(seed, tiers, per) {
   const R = rng(seed), pos = [], nor = [], uv = [], idx = [];
   for (let i = 0; i < tiers; i++) {
-    const t = i / (tiers - 1), y = 0.1 + 0.84 * t ** 0.92, len = (0.25 * (1 - t) ** 0.85 + 0.045) * (tiers < 12 ? 1.1 : 1), n = Math.max(4, Math.round(per * (1 - t * 0.4)));
+    const t = i / (tiers - 1), y = 0.33 + 0.64 * t ** 0.95, len = (0.235 * (1 - t) ** 0.8 + 0.055) * (tiers < 12 ? 1.1 : 1), n = Math.max(4, Math.round(per * (1 - t * 0.4)));
     for (let j = 0; j < n; j++) {
-      const a = (j / n + R() * 0.12 + i * 0.37) * 6.283, l = len * (0.82 + R() * 0.36), w = l * (tiers < 12 ? 0.95 : 0.72), droop = 0.24 - t * 0.55 + R() * 0.12;
+      const a = (j / n + R() * 0.12 + i * 0.37) * 6.283, l = len * (0.82 + R() * 0.36), w = l * (tiers < 12 ? 0.95 : 0.72), droop = 0.1 - t * 0.42 + R() * 0.12;
       const c = Math.cos(a), s = Math.sin(a), b = pos.length / 3;
       for (let k = 0; k < 3; k++) for (const e of [-1, 1]) {
-        const u = k / 2, r = l * u, yy = y - droop * l * u - 0.28 * l * u * u - Math.abs(e) * 0.05 * l, ww = w * 0.5 * e;
+        const u = k / 2, r = l * u, yy = y - droop * l * u - 0.24 * l * u * u - Math.abs(e) * 0.05 * l, ww = w * 0.5 * e;
         pos.push(c * r - s * ww, yy + (e * 0.06 * l * ((j % 2) * 2 - 1)), s * r + c * ww);
         const nn = new V(c * (0.35 + u * 0.5), 0.75, s * (0.35 + u * 0.5)).normalize(); nor.push(nn.x, nn.y, nn.z);
         uv.push((e + 1) / 2, u);
@@ -102,8 +106,28 @@ function treeGeo(seed, tiers, per) {
   const leaf = new THREE.BufferGeometry();
   leaf.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); leaf.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
   leaf.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); leaf.setIndex(idx);
-  const trunk = new THREE.CylinderGeometry(0.002, 0.014, 0.96, 6, 1, true).translate(0, 0.46, 0);
+  // Goły pień z suchymi kikutami gałęzi: widać w niego uderzenie.
+  const stubs = Array.from({ length: 9 }, (_, i) => { const l = 0.03 + R() * 0.05; return new THREE.CylinderGeometry(0.0007, 0.0022, l, 4, 1, true).translate(0, l / 2, 0).rotateZ(-1.2 - R() * 0.5).translate(0.016, 0, 0).rotateY(i * 2.4).translate(0, 0.1 + 0.02 * i, 0); });
+  const trunk = mergeGeometries([new THREE.CylinderGeometry(0.0015, 0.0225, 0.94, 9, 1, true).translate(0, 0.45, 0), new THREE.CylinderGeometry(0.021, 0.036, 0.06, 9, 1, true).translate(0, 0.02, 0), ...stubs]);
   return { leaf, trunk };
+}
+// Trącone drzewo kołysze się od czubka i przez chwilę jest bez śniegu.
+function sway(mat) {
+  const base = mat.onBeforeCompile;
+  mat.onBeforeCompile = (s, r) => {
+    base?.(s, r); Object.assign(s.uniforms, { uTime: time, uHits: hits });
+    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nuniform float uTime; uniform vec4 uHits[4]; varying float vShed;').replace('#include <project_vertex>', `
+      vShed = 0.;
+      #ifdef USE_INSTANCING
+        vec3 org = instanceMatrix[3].xyz; vec2 push = vec2(sin(uTime * .9 + org.x), cos(uTime * .7 + org.z)) * .05;
+        for (int i = 0; i < 4; i++) { vec4 h = uHits[i]; if (distance(org.xz, h.xy) > .7) continue; float a = uTime - h.z;
+          push += vec2(.75, .5) * h.w * exp(-a * 1.7) * sin(a * 15. + position.y * 2.); transformed.y += .012 * h.w * exp(-a * 2.5) * sin(a * 47. + position.x * 90.); vShed = max(vShed, h.w * smoothstep(0., .35, a) * exp(-a * .05)); }
+        mat3 tim = mat3(instanceMatrix); vec3 w = vec3(push.x, 0., push.y) * pow(max(position.y, 0.), 1.6);
+        transformed += vec3(dot(tim[0], w) / dot(tim[0], tim[0]), dot(tim[1], w) / dot(tim[1], tim[1]), dot(tim[2], w) / dot(tim[2], tim[2]));
+      #endif
+      #include <project_vertex>`);
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vShed;');
+  }; return mat;
 }
 function leafMaterial() {
   const m = new THREE.MeshStandardMaterial({ map: common.branch, alphaTest: 0.38, alphaToCoverage: true, side: THREE.DoubleSide, roughness: 0.9, color: 0xb4c8b8 });
@@ -115,28 +139,30 @@ function leafMaterial() {
       .replace('diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.9, .93, .98), cap);', `
         float sn = sin(vWp.x * 2.3 + vWp.y * 1.7) * sin(vWp.z * 2.9 - vWp.y * 2.1);
         float lum = dot(diffuseColor.rgb, vec3(.33));
-        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.86, .91, .97), smoothstep(-.35, .55, sn + lum * 1.6 - .12) * (gl_FrontFacing ? .9 : .5));`);
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.86, .91, .97), smoothstep(-.35, .55, sn + lum * 1.6 - .12 - vShed) * (gl_FrontFacing ? .95 : .6));`);
   };
-  return m;
+  return sway(m);
 }
 
 const GLSL_NOISE = `
   float h21(vec2 p){ p = fract(p * vec2(123.34, 345.45)); p += dot(p, p + 34.345); return fract(p.x * p.y); }
   float vn(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.-2.*f); return mix(mix(h21(i), h21(i+vec2(1,0)), f.x), mix(h21(i+vec2(0,1)), h21(i+vec2(1,1)), f.x), f.y); }`;
 
-function snowMaterial(def, sky) {
+function snowMaterial(def, sky, sunDir) {
   const m = new THREE.MeshStandardMaterial({ roughness: 0.82, metalness: 0 });
   m.onBeforeCompile = (s) => {
     Object.assign(s.uniforms, {
-      tSnow: { value: common.snow }, tSnowN: { value: common.snowN }, tRock: { value: common.rock }, tRockN: { value: common.rockN }, uTime: time, uSnow: { value: new THREE.Color(sky.snow || 0xffffff) }, uLava: { value: def.lava ? 1 : 0 },
+      tSnow: { value: common.snow }, tSnowN: { value: common.snowN }, tLump: { value: common.lumps }, uSun: { value: sunDir }, uAmb: { value: new V(...(sky.amb || [1, 1, 1])) }, uGlint: { value: new THREE.Color(sky.sun).multiplyScalar(Math.min(1, sky.power / 2)) }, tRock: { value: common.rock }, tRockN: { value: common.rockN }, uTime: time, uSnow: { value: new THREE.Color(sky.snow || 0xffffff) }, uLava: { value: def.lava ? 1 : 0 },
       uNeon: { value: def.neon }, uC1: { value: new THREE.Color(sky.accent) }, uC2: { value: new THREE.Color(sky.accent2) },
     });
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec2 lane; varying vec2 vLane; varying vec3 vWp; varying vec3 vNw;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvLane = lane; vWp = position; vNw = normal;');
     s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>
         varying vec2 vLane; varying vec3 vWp; varying vec3 vNw;
-        uniform sampler2D tSnow, tSnowN, tRock, tRockN; uniform float uTime, uNeon, uLava; uniform vec3 uC1, uC2, uSnow; ${GLSL_NOISE}
-        float rockM, camD;`)
+        uniform sampler2D tSnow, tSnowN, tRock, tRockN, tLump; uniform float uTime, uNeon, uLava; uniform vec3 uC1, uC2, uSnow, uSun, uAmb, uGlint; ${GLSL_NOISE}
+        float rockM, camD, groom, worn, tracks; vec2 tilt;
+        // Lustrzane kryształki: w każdej komórce jeden, każdy pochylony w inną stronę.
+        float glitter(vec2 p, float S, vec3 hv){ vec2 c = floor(p * S), f = fract(p * S); float a = h21(c), b = h21(c + 17.3), e = h21(c + 41.7); vec3 n = normalize(vec3(a - .5, .75, b - .5)); return step(.72, e) * smoothstep(.34, .1, length(f - vec2(a, b) * .6 - .2)) * pow(max(dot(n, hv), 0.), 130.); }`)
       .replace('#include <map_fragment>', `
         camD = distance(cameraPosition, vWp);
         vec3 nw = normalize(vNw);
@@ -144,8 +170,20 @@ function snowMaterial(def, sky) {
         rockM = smoothstep(.19, .27, (1. - nw.y) - (big - .5) * .2) * smoothstep(3., 9., vLane.y);
         rockM = max(rockM, uLava * smoothstep(1.2, 3., vLane.y + (big - .5) * 2.));
         vec3 sn = texture2D(tSnow, vWp.xz * .11).rgb; float sl = dot(sn, vec3(.33));
-        vec3 snow = mix(vec3(.86, .9, .96), vec3(.97, .98, 1.), smoothstep(.2, .6, sl)) * mix(.93, 1.03, big);
-        vec3 rk = mix(texture2D(tRock, vWp.zy * .075).rgb, texture2D(tRock, vWp.xz * .06).rgb, .35);
+        // Na środku trasy sztruks po ratraku, miejscami starty przez przejazdy; poza trasą nawiany puch i grudki.
+        float scrape = smoothstep(.5, .72, vn(vWp.xz * vec2(.33, .09)) * .65 + vn(vWp.xz * vec2(.9, .31) + 7.) * .35);
+        groom = (1. - smoothstep(-2.5, .8, vLane.y + (big - .5) * 2.)) * (1. - uLava * .4); worn = groom * scrape; float ribs = groom * (1. - scrape);
+        float lump = max((1. - groom) * (.35 + .65 * smoothstep(.35, .65, big)), worn * .3); tilt = vec2(0.); tracks = 0.;
+        // Stare ślady desek: wąskie łuki biegnące w dół trasy.
+        if (camD < 60. && groom > .01) for (int i = 0; i < 4; i++) { float q = float(i), d = vLane.x - (q - 1.5) * 6.2 - 3.4 * sin(vWp.z * (.055 + q * .011) + q * 2.4) - 1.6 * sin(vWp.z * .021 + q * 5.); float w = .1 + .07 * sin(vWp.z * .11 + q), on = smoothstep(.3, .5, vn(vec2(vWp.z * .02, q * 9.)));
+          float g = on * (1. - smoothstep(w, w + .1, abs(d))) * (1. - smoothstep(20., 60., camD)); tracks = max(tracks, g); tilt.x += on * clamp(d / w, -1., 1.) * smoothstep(w + .16, w, abs(d)) * smoothstep(w * .3, w, abs(d)) * .5 * (1. - smoothstep(20., 60., camD)); }
+        float fq = 78.; float fr = vLane.x * fq, aa = 1. - smoothstep(.6, 2.2, fwidth(fr)), rib = sin(fr); tilt.x += cos(fr) * .4 * ribs * aa * (1. - tracks);
+        vec2 l1 = texture2D(tLump, vWp.xz * .33).xy * 2. - 1., l2 = texture2D(tLump, vWp.zx * vec2(.045, .11)).xy * 2. - 1.;
+        tilt += l1 * vec2(1., -1.) * .55 * lump * (1. - smoothstep(18., 70., camD)) + l2.yx * vec2(1., -1.) * (.34 * (1. - groom) + .07);
+        vec3 snow = mix(vec3(.84, .89, .96), vec3(.97, .98, 1.), smoothstep(.2, .6, sl)) * mix(.95, 1.02, big);
+        snow *= mix(1., .93 + .07 * rib, ribs * aa); snow = mix(snow, snow * vec3(.9, .945, .99), worn * .6 + tracks * .7);
+        vec3 rk = vec3(0.); vec2 ua = vWp.zy * .075, ub = vWp.xz * .06, ax = dFdx(ua), ay = dFdy(ua), bx = dFdx(ub), by = dFdy(ub);
+        if (rockM > .004) rk = mix(textureGrad(tRock, ua, ax, ay).rgb, textureGrad(tRock, ub, bx, by).rgb, .35); // skałę czytamy tylko tam, gdzie ją widać
         rk = mix(vec3(dot(rk, vec3(.33))), rk, .3) * vec3(.8, .87, 1.0) * 1.25;
         snow *= uSnow; rk *= mix(1., .38, uLava);
         diffuseColor.rgb = mix(snow, rk, rockM);`)
@@ -153,21 +191,23 @@ function snowMaterial(def, sky) {
       .replace('#include <normal_fragment_maps>', `
         {
           vec3 a = texture2D(tSnowN, vWp.xz * .11).xyz * 2. - 1., b = texture2D(tSnowN, vWp.zx * .55).xyz * 2. - 1.;
-          vec3 r = texture2D(tRockN, vWp.zy * .075).xyz * 2. - 1.;
+          vec3 r = vec3(0., 0., 1.); vec2 ra = vWp.zy * .075, rx = dFdx(ra), ry = dFdy(ra); if (rockM > .004) r = textureGrad(tRockN, ra, rx, ry).xyz * 2. - 1.;
           float near = 1. - smoothstep(15., 90., camD);
-          vec2 d = mix(a.xy * .5 + b.xy * .3 * near, r.xy * 1.3, rockM);
-          // Sztruks po ratraku na środku trasy.
-          float groom = (1. - smoothstep(-2.5, .5, vLane.y)) * (1. - smoothstep(9., 34., camD));
-          d.x += sin(vLane.x * 26.) * .2 * groom;
+          vec2 d = mix(a.xy * .42 + b.xy * .34 * near, r.xy * 1.3, rockM);
+          d += vec2(tilt.x, -tilt.y) * (1. - rockM);
           normal = normalize((viewMatrix * vec4(normalize(nw + vec3(d.x, 0., -d.y)), 0.)).xyz);
+        }`)
+      .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
+        {
+          // Cień na śniegu jest niebieski od nieba, a słońce przenika przez wierzchnią warstwę i odbija się w kryształkach.
+          reflectedLight.indirectDiffuse *= mix(uAmb, vec3(1.), rockM);
+          vec3 vd = normalize(cameraPosition - vWp), hv = normalize(vd + uSun); float lit = smoothstep(.05, .5, dot(reflectedLight.directDiffuse, vec3(.33))), sm = 1. - rockM;
+          float back = pow(max(dot(-vd, normalize(uSun + vec3(0., -.25, 0.))), 0.), 5.); reflectedLight.directDiffuse += uGlint * back * .3 * lit * sm;
+          float lod = max(0., log2(camD / 5.)), S0 = 70. / exp2(floor(lod)), gl = camD < 90. && sm > .01 ? mix(glitter(vWp.xz, S0, hv), glitter(vWp.xz, S0 * .5, hv), fract(lod)) : 0.;
+          reflectedLight.directSpecular += uGlint * gl * (.25 + lit) * sm * 16. * (1. - smoothstep(40., 90., camD));
         }`)
       .replace('#include <emissivemap_fragment>', `
         {
-          // Iskrzące kryształki: nieliczne komórki zapalają się zależnie od kąta patrzenia.
-          vec2 cell = floor(vWp.xz * 75.); float h = h21(cell);
-          vec3 vd = normalize(cameraPosition - vWp);
-          float glint = step(.993, h) * pow(max(0., sin(h * 900. + dot(vd, vec3(41., 23., 37.)) * 9.)), 14.);
-          totalEmissiveRadiance += vec3(1., 1.02, 1.1) * glint * (1. - rockM) * (1. - smoothstep(8., 26., camD)) * smoothstep(1.5, 4., camD) * 1.5;
           if (uLava > .5) {
             // Rzeka lawy tuż za linią trasy i żarzące się pęknięcia wyżej.
             vec2 q = vec2(vLane.x * .32, vWp.z * .13 - uTime * .35);
@@ -246,7 +286,7 @@ function mountains(sky, horizon) {
         vec3 mn = texture2D(tRockN, vWp.zy * .0042).xyz * 2. - 1. + (texture2D(tRockN, vWp.xz * .011).xyz * 2. - 1.) * .6;
         normal = normalize((viewMatrix * vec4(normalize(n0 + vec3(mn.x, 0., -mn.y) * mix(.75, .22, sn)), 0.)).xyz);`)
       .replace('#include <opaque_fragment>', `
-        float hz = clamp(length(vWp.xz) / 6800., 0., 1.) * .8 + .1; hz = max(hz, ${(sky.veil || 0).toFixed(2)}); hz = max(hz, 1. - smoothstep(-620., -60., vWp.y + 120. * vn(vWp.xz * .004)));
+        float hz = clamp(length(vWp.xz) / 6800., 0., 1.) * .62 + .06; hz = max(hz, ${(sky.veil || 0).toFixed(2)}); hz = max(hz, 1. - smoothstep(-620., -60., vWp.y + 120. * vn(vWp.xz * .004)));
         outgoingLight = mix(outgoingLight, uHaze, hz);
         #include <opaque_fragment>`);
   };
@@ -421,7 +461,7 @@ async function loadSky(name) {
   if (sky.tint) for (let y = 0; y < h; y++) { const k = smooth(0.02, 0.55, Math.abs(0.5 - y / h) * 2), m = [0, 1, 2].map((c) => sky.tint[0][c] * (1 - k) + sky.tint[1][c] * k); for (let i = y * w * 4; i < (y + 1) * w * 4; i++) if (i % 4 < 3) data[i] = THREE.DataUtils.toHalfFloat(Math.min(65000, f(data[i]) * m[i % 4])); }
   t.mapping = THREE.EquirectangularReflectionMapping; t.needsUpdate = true;
   const e = Math.max(el, sky.minEl), dir = new V(sky.dir[0], 0, sky.dir[1]).normalize().multiplyScalar(Math.cos(e)).setY(Math.sin(e));
-  return (hdrs[name] = { t, dir, el, horizon: new THREE.Color(...hz) });
+  return (hdrs[name] = { t, dir, el, seen: dir.clone().setY(0).normalize().multiplyScalar(Math.cos(el)).setY(Math.sin(el)), horizon: new THREE.Color(...hz) });
 }
 
 export async function buildWorld(scene, renderer, track) {
@@ -429,12 +469,12 @@ export async function buildWorld(scene, renderer, track) {
   const sky = SKIES[track.def.sky], hdr = await loadSky(track.def.sky), root = new THREE.Group(); root.userData.fog = hdr.horizon;
   scene.background = hdr.t; scene.environment = hdr.t; scene.environmentIntensity = sky.env; scene.backgroundIntensity = sky.bg;
   const haze = sky.haze ? new THREE.Color(sky.haze) : hdr.horizon.clone().multiplyScalar(sky.bg); root.userData.fog = haze; scene.fog = new THREE.FogExp2(haze, sky.fog); renderer.toneMappingExposure = sky.exposure;
-  const sun = new THREE.DirectionalLight(sky.sun, sky.power); sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048);
-  const q = sun.shadow.camera; q.left = q.bottom = -48; q.right = q.top = 48; q.near = 1; q.far = 260; sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.06; sun.shadow.intensity = 0.92;
+  const sun = new THREE.DirectionalLight(sky.sun, sky.power); sun.castShadow = true; sun.shadow.mapSize.set(SHADOW, SHADOW); const dir = sky.el ? hdr.dir.clone().setY(0).normalize().multiplyScalar(Math.cos(sky.el)).setY(Math.sin(sky.el)) : hdr.dir;
+  const q = sun.shadow.camera; q.left = q.bottom = -44; q.right = q.top = 44; q.near = 1; q.far = 260; sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.06; sun.shadow.intensity = 0.92;
   root.add(sun, sun.target);
   // Nocą delikatne światło zza kamery, żeby zawodnicy nie ginęli w ciemności.
   if (sky.fill) { const fill = new THREE.DirectionalLight(sky.sun, sky.fill); fill.position.set(0.3, 0.35, 1); root.add(fill); }
-  const ground = terrain(track, snowMaterial(track.def, sky)), leafM = leafMaterial(), barkM = new THREE.MeshStandardMaterial({ map: common.bark, roughness: 1 });
+  const ground = terrain(track, snowMaterial(track.def, sky, dir)), leafM = leafMaterial(), barkM = sway(new THREE.MeshStandardMaterial({ map: common.bark, roughness: 1 }));
   root.add(ground);
   const chunks = [...ground.children];
   const placeTree = (o) => { P.set(o.x, track.terrain(o.x, o.s) - 0.25, -o.s); Q.setFromAxisAngle(UP, o.rot); S.set(o.h * (0.9 + o.kind * 0.12), o.h, o.h * (0.9 + o.kind * 0.12)); };
@@ -447,14 +487,14 @@ export async function buildWorld(scene, renderer, track) {
   scene.add(root);
   const range = Math.min(1100, 2.2 / sky.fog);
   return {
-    root, sky, sunDir: hdr.dir, horizon: hdr.horizon,
+    root, sky, sunDir: dir, sunSeen: hdr.seen, horizon: hdr.horizon,
     update(cam, focus, now) {
       const s = -cam.position.z;
-      for (const m of chunks) { const d = m.userData.s - s, a = Math.abs(d); m.visible = d > -130 && d < range && (m.userData.lod === undefined || (m.userData.lod === 0 ? a < 130 : a >= 130)); }
+      for (const m of chunks) { const d = m.userData.s - s, a = Math.abs(d); m.visible = d > -130 && d < range && (m.userData.lod === undefined || (m.userData.lod === 0 ? a < 95 : a >= 95)); }
       far.position.set(cam.position.x * 0.97, cam.position.y * 0.985, cam.position.z * 0.97);
       // Cień przesuwa się o całe teksele, więc nie drga.
-      const k = 96 / 2048; P.copy(focus).add(new V(0, 0, -22)); P.set(Math.round(P.x / k) * k, Math.round(P.y / k) * k, Math.round(P.z / k) * k);
-      sun.target.position.copy(P); sun.position.copy(P).addScaledVector(hdr.dir, 130);
+      const k = 88 / SHADOW; P.copy(focus).add(new V(0, 0, -22)); P.set(Math.round(P.x / k) * k, Math.round(P.y / k) * k, Math.round(P.z / k) * k);
+      sun.target.position.copy(P); sun.position.copy(P).addScaledVector(dir, 130);
       anim(now, s);
     },
     dispose() { scene.remove(root); root.traverse((o) => { if (o.isMesh && !common.rocks.some((r) => r.geo === o.geometry) && !common.trees.some((t) => t.leaf === o.geometry || t.trunk === o.geometry)) o.geometry.dispose(); if (o.isInstancedMesh) o.dispose(); }); sun.shadow.map?.dispose(); },

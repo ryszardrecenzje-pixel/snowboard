@@ -34,13 +34,29 @@ const rot = (v, ax, a) => { const c = Math.cos(a), s = Math.sin(a), i = (ax + 1)
 
 // Jaki cios dostaje ciało: f(punkt, siła) zwraca zmianę prędkości punktu.
 const near = (i, list, k = 1) => (list.includes(i) ? k : 0);
+const FEET = [foL, foR, nose, tail], LEGS = [...FEET, knL, knR];
 const HITS = {
-  punch: (i, h) => { const k = 0.3 + near(i, [head], 2) + near(i, [neck, shL, shR], 0.9) - near(i, [foL, foR, nose, tail], 0.3); return [h.x * 6 * k, 1.8 * k, h.z * 6 * k]; },
-  kick: (i, h) => { const k = 0.5 + near(i, [pelvis, belly, hipL, hipR], 0.9) + near(i, [neck], 0.5); return [h.x * 8 * k, 2.6 * k + 1, h.z * 8 * k]; },
+  jab: (i, h) => { const k = 0.3 + near(i, [head], 2) + near(i, [neck, shL, shR], 0.9) - near(i, FEET, 0.3); return [h.x * 6 * k, 1.8 * k, h.z * 6 * k]; },
+  hook: (i, h) => { const k = 0.25 + near(i, [head], 1.8) + near(i, [neck], 0.8), a = near(i, [shL, elL, haL], 5) - near(i, [shR, elR, haR], 5); return [h.x * 6 * k + h.z * a, 0.8, h.z * 6 * k - h.x * a]; }, // zakręca ciałem
+  upper: (i, h) => { const k = 0.55 + near(i, [head], 1) + near(i, [neck, shL, shR], 0.55); return [h.x * 3.5 * k, 7 * k, h.z * 3.5 * k]; }, // podrywa z nóg na plecy
+  board: (i, h) => { const k = 0.5 + near(i, [pelvis, belly, hipL, hipR], 0.9) + near(i, [neck], 0.5); return [h.x * 8 * k, 2.6 * k + 1, h.z * 8 * k]; },
+  sweep: (i, h) => { const k = near(i, LEGS, 1); return [h.x * (k ? 8.5 : -2), k ? 4.5 : 0.5, h.z * (k ? 8.5 : -2)]; }, // nogi uciekają, tułów leci w dół
+  ram: (i, h) => { const k = 0.7 + near(i, [shL, shR, neck, belly], 0.5) - near(i, FEET, 0.3); return [h.x * 9 * k, 2.2 * k, h.z * 9 * k]; },
+  clip: (i, h) => { const a = near(i, [shL, elL, haL, hipL], 1) - near(i, [shR, elR, haR, hipR], 1), s = Math.sign(h.lat) || 1; return [h.x * 3 + h.z * a * s * 6, 1.5, h.z * 3 - h.x * a * s * 6]; },
+  rock: (i) => [0, near(i, LEGS, 3.5) + 2.5, 0],
+  back: (i) => [0, near(i, LEGS, 2.5), 0],
   blast: (i, h, p) => { const d = sub(p, h.at), l = Math.max(0.5, Math.hypot(...d)), k = 8 / l; return [(d[0] / l) * k, Math.abs(d[1] / l) * k * 0.5 + 5.5, (d[2] / l) * k]; },
   clash: (i, h) => { const k = 0.6 + near(i, [shL, shR, neck, belly], 0.5); return [h.x * k, 1.2 * k, h.z * k]; },
   lava: (i, h) => [h.x * 7, 6.5 + near(i, [foL, foR, nose, tail], 2), 0],
 };
+
+// Zablokowane stopy: im niżej punkt, tym więcej prędkości traci, więc reszta ciała przelatuje górą.
+const PLANT = { edge: 0.75, nose: 0.6, rock: 0.7, sweep: 0.25, trip: 0.35, tree: 0.1, wall: 0.15, clip: 0.3 };
+const TONE = { trip: 1, edge: 0.9, nose: 0.9, back: 0.9, head: 0.35, tree: 0.3, wall: 0.35, rock: 0.8, clip: 0.8, jab: 0.3, hook: 0.2, upper: 0.12, board: 0.55, sweep: 0.9, ram: 0.7, blast: 0.5, emp: 0, lava: 1.1, snow: 0.7, clash: 0.8 };
+// Odruch na ziemi: brace podpiera się, curl zwija w kulę, star rozkłada ręce i hamuje, slide zjeżdża nogami w dół stoku.
+const STYLES = { edge: ['brace', 'star'], nose: ['curl', 'brace', 'star'], back: ['slide', 'star', 'slide'], head: ['curl', 'limp'], rock: ['curl', 'brace', 'star'], clip: ['brace', 'slide', 'curl'], tree: ['limp', 'brace'], wall: ['limp', 'brace'], upper: ['limp', 'star'], sweep: ['slide', 'brace'], ram: ['curl', 'slide', 'brace'], blast: ['star', 'curl', 'limp'] };
+// Kości, które mają trafiać w pień całą długością, a nie tylko końcami.
+const BONES = [[pelvis, belly], [belly, neck], [neck, head], [shL, shR], [hipL, knL], [hipR, knR], [knL, foL], [knR, foR], [foL, foR], [foL, nose], [foR, tail], [shL, elL], [shR, elR]];
 
 export class Ragdoll {
   // r: zawodnik w chwili upadku, hit: { kind, x, z, at }, R: generator liczb losowych.
@@ -48,7 +64,8 @@ export class Ragdoll {
     this.T = T; this.kind = hit.kind; this.t = 0; this.cool = 0; this.p = []; this.v = []; this.on = new Uint8Array(N); this.thuds = [];
     this.ph = [R() * 6, R() * 6]; this.rate = 9 + R() * 6; this.side = R() < 0.5 ? -1 : 1;
     // Napięcie mięśni: przytomny się zasłania, ogłuszony leci bezwładnie.
-    this.tone = { trip: 1, tree: 0.5, punch: 0.25, kick: 0.55, blast: 0.5, emp: 0, lava: 1.1, snow: 0.7, clash: 0.8 }[hit.kind] ?? 0.8;
+    this.tone = TONE[hit.kind] ?? 0.8; const st = STYLES[hit.kind] || ['brace', 'curl', 'star', 'slide']; this.style = st[(R() * st.length) | 0]; if (this.style === 'limp') this.tone *= 0.4; this.lucky = this.tone > 0.5 && R() < 0.45;
+    const plant = (PLANT[hit.kind] || 0) * (0.8 + R() * 0.4);
     const lift = r.state === 'air' ? 0.75 : 0, yaw = -r.spin + (r.switch ? Math.PI : 0), c = [r.x, r.y + lift, -r.s];
     const turn = (v) => rot(rot(rot(rot(v, 1, yaw), 2, -r.lean * 0.5), 0, r.flip), 1, -r.a);
     // Prędkość obrotu z salta i śruby przechodzi na ciało.
@@ -56,8 +73,8 @@ export class Ragdoll {
     const tw = [(R() - 0.5) * 3, (R() - 0.5) * 4, (R() - 0.5) * 3]; if (hit.kind === 'blast') for (let i = 0; i < 3; i++) tw[i] *= 3.5;
     for (let i = 0; i < 3; i++) spin[i] = clamp(spin[i] + tw[i], -11, 11);
     for (let i = 0; i < N; i++) {
-      const q = turn([D[i][3], D[i][4] - lift, D[i][5]]), at = [c[0] + q[0], c[1] + q[1], c[2] + q[2]], w = cross(spin, q), h = HITS[hit.kind]?.(i, hit, at) || [0, 0, 0];
-      this.p.push(at); this.v.push([r.vx + w[0] + h[0], r.vy + w[1] + h[1], -r.vs + w[2] + h[2]]);
+      const q = turn([D[i][3], D[i][4] - lift, D[i][5]]), at = [c[0] + q[0], c[1] + q[1], c[2] + q[2]], w = cross(spin, q), h = HITS[hit.kind]?.(i, hit, at) || [0, 0, 0], k = 1 - plant * clamp(1 - D[i][4] / 1.15, 0, 1);
+      this.p.push(at); this.v.push([r.vx * k + w[0] + h[0], r.vy + w[1] + h[1], -r.vs * k + w[2] + h[2]]);
     }
     this.sync(r);
   }
@@ -65,6 +82,8 @@ export class Ragdoll {
   energy() { let e = 0; for (let i = 0; i < N; i++) { const a = this.v[i]; e += D[i][0] * (a[0] * a[0] + a[1] * a[1] + a[2] * a[2]); } return e; }
   get speed() { const v = this.mean(this.v); return Math.hypot(v[0], v[1], v[2]); }
   mean(a) { const o = [0, 0, 0]; for (let i = 0; i < N; i++) for (let k = 0; k < 3; k++) o[k] += (a[i][k] * D[i][0]) / MASS; return o; }
+  // Czy ciało toczy się akurat deską w dół, tak że da się z tego wstać w biegu.
+  upright() { const p = this.p, up = unit(sub(p[pelvis], [0, 1, 2].map((a) => (p[foL][a] + p[foR][a]) / 2))); return up[1] > 0.55 && p[neck][1] > p[pelvis][1] && this.on[foL] + this.on[foR] > 0; }
   push(x, y, z, top = 0) { for (let i = 0; i < N; i++) { const k = top && i > head ? 1 - top : 1; this.v[i][0] += x * k; this.v[i][1] += y * k; this.v[i][2] += z * k; } }
 
   // Symulacja wyścigu widzi leżącego jako jeden punkt na śniegu.
@@ -81,15 +100,23 @@ export class Ragdoll {
 
   muscles(h, alt) {
     const p = this.p, t = this.t, k = this.tone * h * (alt > 0.5 ? 9 : 5); if (k <= 0) return;
-    const up = unit(sub(p[neck], p[belly])), left = unit(sub(p[shL], p[shR])), f = unit(cross(left, up)), fall = this.v[pelvis][1] < -1.5;
+    const up = unit(sub(p[neck], p[belly])), left = unit(sub(p[shL], p[shR])), f = unit(cross(left, up)), fall = this.v[pelvis][1] < -1.5, low = alt < 0.7, st = this.style, V3 = (f0) => [0, 1, 2].map(f0);
     for (const [sh, ha, s, ph] of [[shL, haL, 1, this.ph[0]], [shR, haR, -1, this.ph[1]]]) {
       const o = p[sh], w = t * this.rate * (s * this.side > 0 ? 1 : 0.8) + ph;
-      const to = alt > 1.5 || (alt > 0.7 && !fall) ? [0, 1, 2].map((a) => o[a] + left[a] * s * 0.28 + up[a] * 0.3 * Math.sin(w) + f[a] * 0.26 * Math.cos(w)) // szuka równowagi
+      const to = low && st === 'star' ? V3((a) => o[a] + left[a] * s * 0.48 + up[a] * 0.22)
+        : low && st === 'slide' ? V3((a) => o[a] + left[a] * s * 0.36 - up[a] * 0.3 + f[a] * 0.12)
+        : low && st === 'curl' ? V3((a) => (p[knL][a] + p[knR][a]) / 2 + left[a] * s * 0.12 + f[a] * 0.06)
+        : alt > 1.5 || (alt > 0.7 && !fall) ? [0, 1, 2].map((a) => o[a] + left[a] * s * 0.28 + up[a] * 0.3 * Math.sin(w) + f[a] * 0.26 * Math.cos(w)) // szuka równowagi
         : alt > 0.35 && fall ? [o[0] + f[0] * 0.2 + left[0] * s * 0.1, o[1] - 0.36, o[2] + f[2] * 0.2 + left[2] * s * 0.1] // podpiera się
           : [0, 1, 2].map((a) => p[head][a] + f[a] * 0.2 + left[a] * s * 0.13 - up[a] * 0.06); // chroni głowę
       this.pull(ha, sh, to, k);
     }
-    const mid = [0, 1, 2].map((a) => (p[foL][a] + p[foR][a]) / 2), b = alt > 1 ? 0.5 + 0.14 * Math.sin(t * 7 + this.ph[0]) : 0.52, to = [0, 1, 2].map((a) => p[pelvis][a] - up[a] * b + f[a] * 0.2);
+    if (low && st === 'slide') { // nogi w dół stoku, pięty hamują
+      const m = this.mean(this.v), l = Math.hypot(m[0], m[2]); if (l > 2) for (const i of [foL, foR]) this.pull(i, neck, [p[pelvis][0] + (m[0] / l) * 0.6, p[i][1] + 0.05, p[pelvis][2] + (m[2] / l) * 0.6], k * 0.3);
+      return;
+    }
+    if (st === 'curl' && alt < 1.4) { for (const i of [knL, knR]) this.pull(i, neck, V3((a) => p[belly][a] + f[a] * 0.27 - up[a] * 0.02), k * 0.6); this.pull(head, pelvis, V3((a) => p[neck][a] + up[a] * 0.15 + f[a] * 0.12), k * 0.6); }
+    const mid = [0, 1, 2].map((a) => (p[foL][a] + p[foR][a]) / 2), b = st === 'curl' ? 0.42 : low && st === 'star' ? 0.62 : alt > 1 ? 0.5 + 0.14 * Math.sin(t * 7 + this.ph[0]) : 0.52, to = [0, 1, 2].map((a) => p[pelvis][a] - up[a] * b + f[a] * 0.2);
     for (const i of [foL, foR]) this.pull(i, pelvis, [0, 1, 2].map((a) => p[i][a] + to[a] - mid[a]), k * 0.45);
   }
 
@@ -117,6 +144,7 @@ export class Ragdoll {
         }
         this.joints();
         for (let i = 0; i < N; i++) this.contact(i, old[i], n, rocks, touch, it < 4);
+        for (const o of rocks) if (o.r < 0.5) this.wrap(o, touch);
       }
       for (let i = 0; i < N; i++) for (let a = 0; a < 3; a++) v[i][a] = (p[i][a] - old[i][a]) / h;
       const mv = this.mean(v);
@@ -124,7 +152,7 @@ export class Ragdoll {
       // Tarcie: deska ślizga się wzdłuż, a na boku wbija krawędź i przewraca ciało dalej.
       const ax = unit(sub(p[tail], p[nose]));
       for (const [i, c] of touch) {
-        const m = c.n, vi = dot(was[i], m), vn = dot(v[i], m), out = Math.max(vi < -1 ? -vi * (c.tree ? 0.22 : 0.12) : 0, Math.min(vn, c.tree ? 2 : 0.6));
+        const m = c.n, vi = dot(was[i], m), vn = dot(v[i], m), out = Math.max(vi < -1 ? -vi * (c.tree ? 0.1 : 0.12) : 0, Math.min(vn, c.tree ? 1.2 : 0.6));
         let t = [0, 1, 2].map((a) => v[i][a] - m[a] * vn); const run = Math.hypot(...t), load = (Math.max(0, -vi) + G * h * 1.2) * (c.tree ? 1 : grip[i]);
         const slow = (u, mu, drag) => { const l = Math.hypot(...u), k = l > 1e-6 ? Math.max(0, 1 - (mu * load) / l) * Math.exp(-drag * h) : 0; return u.map((a) => a * k); };
         if (i >= foL && !c.tree) { const al = dot(t, ax), g = ax.map((a) => a * al); t = slow(g, 0.05, 0.1).map((a, j) => a + slow(t.map((b, l) => b - g[l]), 0.75, 1.6)[j]); } else t = slow(t, D[i][2], c.tree ? 0 : 1.1);
@@ -153,6 +181,15 @@ export class Ragdoll {
     bend(pelvis, belly, neck, chF, -1, -0.035);
     for (const [a, b] of [[hipL, knL], [hipR, knR]]) { const o = dot(sub(p[b], p[a]), hipsF); if (o < -0.1) for (let k = 0; k < 3; k++) { const d = hipsF[k] * (-0.1 - o) * 0.4; p[b][k] += d; p[a][k] -= d * 0.5; } }
     const o = dot(sub(p[head], p[neck]), chF); if (o < -0.07) for (let k = 0; k < 3; k++) p[head][k] += chF[k] * (-0.07 - o) * 0.5;
+  }
+
+  // Pień łapie kości na całej długości: ciało zgina się wokół drzewa, zamiast przepuścić je między stawami.
+  wrap(o, touch) {
+    for (const [a, b] of BONES) {
+      const A = this.p[a], B = this.p[b], ax = A[0] - o.x, az = A[2] + o.s, dx = B[0] - A[0], dz = B[2] - A[2], l = dx * dx + dz * dz; if (l < 1e-6) continue;
+      const t = clamp(-(ax * dx + az * dz) / l, 0, 1), x = ax + dx * t, z = az + dz * t, d = Math.hypot(x, z), R = 0.31; if (d >= R || d < 1e-6 || A[1] > o.y + 8) continue;
+      const k = (R - d) / d, wa = 1 - t, wb = t, m = k / (wa * wa + wb * wb); A[0] += x * m * wa; A[2] += z * m * wa; B[0] += x * m * wb; B[2] += z * m * wb; touch.set(t < 0.5 ? a : b, { n: [x / d, 0, z / d], tree: true });
+    }
   }
 
   contact(i, old, n, rocks, touch, wall) {

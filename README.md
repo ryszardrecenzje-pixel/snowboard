@@ -38,8 +38,10 @@ Adres z `?demo` na końcu włącza autopilota.
 | A / D lub strzałki | skręt | obrót |
 | W / S | zjazd w przysiadzie / hamulec | salto w przód / w tył |
 | Spacja | przytrzymaj i puść: skok | |
-| J | cios | chwyt Indy (cios, gdy rywal jest tuż obok) |
+| J | seria: prosty, sierp, podbródkowy | chwyt Indy (cios, gdy rywal jest tuż obok) |
+| W + J | taran barkiem | |
 | K | zamach deską | chwyt Method (zamach, gdy rywal jest tuż obok) |
+| S + K | podcięcie nóg | |
 | L | broń ze skrzynki | broń ze skrzynki |
 | Shift | dopalacz | dopalacz |
 | Esc / M | pauza / dźwięk | |
@@ -50,7 +52,9 @@ Działa też pad: A skok, X cios, Y zamach, B broń, RT dopalacz.
 
 - Triki, pierścienie, poręcze i nokauty ładują dopalacz. Seria trików podnosi mnożnik.
 - Lądowanie w połowie salta kończy się upadkiem. Obrót o 180° jest w porządku.
-- Upadki liczy fizyka (`src/ragdoll.js`), więc każdy wygląda inaczej. Liczy się prędkość, obrót i przyczyna: cios, kopniak, wybuch, impuls EMP, drzewo, lawa albo lawina.
+- Upadki liczy fizyka (`src/ragdoll.js`), więc każdy wygląda inaczej. Liczy się prędkość, obrót i przyczyna: rodzaj ciosu, złapana krawędź, wybuch, impuls EMP, drzewo, lawa albo lawina.
+- Znacznik nad rywalem pokazuje cel i jego Równowagę. Gdy robi się różowy, atakujący doskoczy do niego sam. Pełna seria J kończy się nokautem.
+- Drzewo trafione środkiem zatrzymuje i zrzuca śnieg z korony, niska skała przerzuca zawodnika górą, a zahaczenie barkiem obraca i zabiera Równowagę.
 - Zderzenia z rywalami przekazują pęd. Lekkie wytrącają z równowagi, a wjazd z dużą różnicą prędkości przewraca wolniejszego.
 - Gdy Równowaga spadnie do zera, zawodnik się przewraca. Po chwili spokoju pasek się odnawia.
 - Skrzynki dają rakietę, falę EMP, tarczę albo minę.
